@@ -1,0 +1,22 @@
+name: Compile Mac app icon
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Resources/AppIcon.icon/**'
+      - 'scripts/compile-icon.sh'
+      - '.github/workflows/icon.yml'
+permissions:
+  contents: read
+jobs:
+  icon:
+    runs-on: macos-26
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/compile-icon.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dictate-icon
+          path: .build/icon-assets/
+          include-hidden-files: true
