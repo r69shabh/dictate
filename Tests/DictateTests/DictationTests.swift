@@ -1,0 +1,113 @@
+import AppKit
+import SwiftUI
+import FoundationModels
+
+private func replacementOfProvisionalSpeech() {
+    var parts = TranscriptSegments()
+    parts.set(start: 0, end: 1.4, text: "See you on")
+    parts.set(start: 0, end: 1.6, text: "See you Monday.")
+    parts.set(start: 1.6, end: 2.7, text: " At noon")
+    parts.set(start: 1.6, end: 3, text: " At nine.")
+    precondition(parts.text == "See you Monday. At nine.")
+}
+
+private func replacesOnlyCompleteDictionaryTerms() {
+    let words = [VocabularyWord(spelling: "Qubit", spoken: "cue bit"),
+                 VocabularyWord(spelling: "Rishabh", spoken: "rishab")]
+    precondition(VocabularyWord.apply(words, to: "Cue bit, rishab and rishabhika.") == "Qubit, Rishabh and rishabhika.")
+}
+
+private func protectsAmountsAndMeaning() {
+    let original = "um I might not send $2.50 to Priya"
+    precondition(Cleanup.accepts("I might not send $2.50 to Priya.", original: original, words: []))
+    precondition(!Cleanup.accepts("I might send $2.50 to Priya.", original: original, words: []))
+    precondition(!Cleanup.accepts("I might not send $250 to Priya.", original: original, words: []))
+    precondition(!Cleanup.accepts("I might not send 2.50 to Priya.", original: original, words: []))
+    precondition(!Cleanup.accepts("I might not send $2.50 to Ryan.", original: original, words: []))
+}
+
+private func protectsTermsAndURLs() {
+    let word = VocabularyWord(spelling: "VoiceFlow", spoken: "")
+    precondition(!Cleanup.accepts("Send Dictate", original: "send VoiceFlow", words: [word]))
+    precondition(!Cleanup.accepts("Open https://example.org/b", original: "open https://example.org/a", words: []))
+}
+
+private func benchmarkCountsWordErrors() {
+    precondition(Benchmark.distance(["one", "two", "three"], ["one", "too"]) == 2)
+    precondition(Benchmark.distance([], ["one"]) == 1)
+    precondition(Benchmark.words("HELLO, world.") == ["hello", "world"])
+}
+
+private func grammarAndLanguage() {
+    let english = Locale(identifier: "en-US")
+    precondition(Cleanup.accepts("They are ready.", original: "they is ready", words: []))
+    precondition(Cleanup.basic("they is ready", locale: english) == "They are ready.")
+    precondition(!Cleanup.accepts("She will send it.", original: "She might send it.", words: []))
+    precondition(Cleanup.basic("je suis ici", locale: Locale(identifier: "fr-FR")) == "je suis ici")
+    var japanese = TranscriptSegments(locale: Locale(identifier: "ja-JP"))
+    japanese.set(start: 0, end: 1, final: true, text: "今日")
+    japanese.set(start: 1, end: 2, text: "は晴れです。")
+    precondition(japanese.text == "今日は晴れです。")
+    var englishParts = TranscriptSegments()
+    englishParts.set(start: 0, end: 2, final: true, text: "Good morning.")
+    englishParts.set(start: 2, end: 3, text: "How are you?")
+    precondition(englishParts.text == "Good morning. How are you?")
+    englishParts.set(start: 0, end: 1, text: "Old guess")
+    precondition(englishParts.text == "Good morning. How are you?")
+}
+
+@MainActor private func stableIndicatorSize() {
+    let model = Studio()
+    let expected = RecordingBar.size
+    for phase: Phase in [.preparing, .listening, .finishing, .delivery, .recover, .done, .problem] {
+        model.phase = phase
+        model.preview = String(repeating: "Long transcript नमस्ते ", count: 100)
+        model.message = String(repeating: "A detailed error. ", count: 100)
+        let host = NSHostingView(rootView: RecordingBar(studio: model))
+        precondition(host.fittingSize == expected, "Indicator resized during " + model.status)
+    }
+}
+
+@main enum RegressionChecks {
+    @MainActor static func main() async {
+        replacementOfProvisionalSpeech()
+        replacesOnlyCompleteDictionaryTerms()
+        protectsAmountsAndMeaning()
+        protectsTermsAndURLs()
+        benchmarkCountsWordErrors()
+        grammarAndLanguage()
+        let english = Locale(identifier: "en-US")
+        precondition(InsertionTarget.spaced("Next.", before: ".", after: nil, locale: english) == " Next.")
+        precondition(InsertionTarget.spaced("word", before: " ", after: ",", locale: english) == "word")
+        precondition(InsertionTarget.spaced("今日", before: "は", after: "が", locale: Locale(identifier: "ja-JP")) == "今日")
+        let navigation = SettingsNavigation()
+        navigation.search = "offline model"
+        precondition(navigation.matches == [.language])
+        navigation.search = "impossible query"
+        precondition(navigation.matches.isEmpty)
+        navigation.select(.language)
+        navigation.select(.transcript)
+        navigation.move(-1)
+        precondition(navigation.page == .language && navigation.canGoForward && navigation.search.isEmpty)
+        navigation.select(.dictionary)
+        precondition(!navigation.canGoForward)
+        let studio = Studio()
+        studio.phase = .listening
+        studio.cancel()
+        precondition(studio.phase == .idle)
+        precondition(Cleanup.basic("why does she have the file", locale: english) == "Why does she have the file?")
+        stableIndicatorSize()
+        print("All dictation regression checks passed.")
+        if CommandLine.arguments.contains("--proofread") {
+            let input = "they is ready and we has the files"
+            let result = await Cleanup.run(input, locale: Locale(identifier: "en-US"), words: [])
+            print("On-device proofreading available: " + String(SystemLanguageModel.default.isAvailable))
+            print("Proofread sample (" + result.source + "): " + result.text)
+            let protected = "I might not send Priya $2.50 on Friday."
+            let unchanged = await Cleanup.run(protected, locale: Locale(identifier: "en-US"), words: [])
+            precondition(unchanged.text.lowercased().contains("might not") && unchanged.text.contains("$2.50") && unchanged.text.contains("Priya") && unchanged.text.contains("Friday"))
+            print("Protected details (" + unchanged.source + "): " + unchanged.text)
+            precondition(result.text.lowercased().contains("they are ready") && result.text.lowercased().contains("we have the files"))
+        }
+    }
+}
