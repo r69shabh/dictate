@@ -13,18 +13,18 @@
 		547C6CB1CE16928B664A916A /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 29BC4B8997B14BF751D34A60 /* Cocoa.framework */; };
 		573E5AA60CC724CD8AD61B2C /* Studio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4124D77520E82F4892E92F10 /* Studio.swift */; };
 		69C0CB60BF9F89A49B81D95F /* Transcription.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3D047644B66ED6D4CE03B39 /* Transcription.swift */; };
+		7336DB614B67E504C64D9178 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 1CE5981A015CF858243FE721 /* AppIcon.icon */; };
 		947ADC7C7FA004ABDDC7874D /* TextProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E7FB966B1A2201F98B871D4 /* TextProcessing.swift */; };
 		AD32D323B16E3DB7201DEC89 /* Benchmark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 463B60D959B2B331FB7806D9 /* Benchmark.swift */; };
 		BB31EE587A0324C89F8F99CF /* Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9183BC994EE501AD9C499B66 /* Views.swift */; };
 		FA1DAE11887ADD78BCBE54D8 /* Insertion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 358A77EEB1EF04E212DF06DA /* Insertion.swift */; };
-		FFC7D2873CC3C33A8C1A800B /* Dictate.icns in Resources */ = {isa = PBXBuildFile; fileRef = 3809A87549EE31DF394FBB9B /* Dictate.icns */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		1CE5981A015CF858243FE721 /* AppIcon.icon */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		29BC4B8997B14BF751D34A60 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
 		33748D9D116EBF3CB82174FB /* App.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		358A77EEB1EF04E212DF06DA /* Insertion.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Insertion.swift; sourceTree = "<group>"; };
-		3809A87549EE31DF394FBB9B /* Dictate.icns */ = {isa = PBXFileReference; includeInIndex = 1; path = Dictate.icns; sourceTree = "<group>"; };
 		4124D77520E82F4892E92F10 /* Studio.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Studio.swift; sourceTree = "<group>"; };
 		463B60D959B2B331FB7806D9 /* Benchmark.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Benchmark.swift; sourceTree = "<group>"; };
 		75586A2FBCBC14BAFA1BA782 /* SettingsWindow.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SettingsWindow.swift; sourceTree = "<group>"; };
@@ -62,7 +62,7 @@
 			children = (
 				AC2718A64D37530317F74ADC /* Info.plist */,
 				C0A543DD401979517CDDABDE /* Dictate.entitlements */,
-				3809A87549EE31DF394FBB9B /* Dictate.icns */,
+				1CE5981A015CF858243FE721 /* AppIcon.icon */,
 			);
 			name = Resources;
 			path = Resources;
@@ -165,7 +165,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				FFC7D2873CC3C33A8C1A800B /* Dictate.icns in Resources */,
+				7336DB614B67E504C64D9178 /* AppIcon.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

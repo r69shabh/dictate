@@ -80,6 +80,11 @@ private func grammarAndLanguage() {
         precondition(InsertionTarget.spaced("Next.", before: ".", after: nil, locale: english) == " Next.")
         precondition(InsertionTarget.spaced("word", before: " ", after: ",", locale: english) == "word")
         precondition(InsertionTarget.spaced("今日", before: "は", after: "が", locale: Locale(identifier: "ja-JP")) == "今日")
+        var latch = ShortcutLatch()
+        precondition(latch.firstPress(1, pressed: true))
+        precondition(!latch.firstPress(1, pressed: true))
+        precondition(!latch.firstPress(1, pressed: false))
+        precondition(latch.firstPress(1, pressed: true))
         let navigation = SettingsNavigation()
         navigation.search = "offline model"
         precondition(navigation.matches == [.language])

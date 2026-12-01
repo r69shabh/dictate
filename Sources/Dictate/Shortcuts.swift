@@ -9,6 +9,15 @@ enum Shortcut: String, CaseIterable, Identifiable {
     var label: String { "⌃⌥" + rawValue }
 }
 
+struct ShortcutLatch {
+    private var down: Set<UInt32> = []
+    mutating func firstPress(_ key: UInt32, pressed: Bool) -> Bool {
+        if pressed { return down.insert(key).inserted }
+        down.remove(key)
+        return false
+    }
+}
+
 @MainActor
 final class Shortcuts {
     static let shared = Shortcuts()
@@ -36,10 +45,9 @@ final class Shortcuts {
         remove(1)
         remove(2)
         let modifiers = UInt32(controlKey | optionKey)
-        let hold = register(1, key: shortcut.key, modifiers: modifiers)
-        let toggle = register(2, key: shortcut.key, modifiers: modifiers | UInt32(shiftKey))
-        if !hold || !toggle { remove(1); remove(2); return false }
-        return true
+        let primary = register(1, key: shortcut.key, modifiers: modifiers)
+        if primary { _ = register(2, key: shortcut.key, modifiers: modifiers | UInt32(shiftKey)) }
+        return primary
     }
 
     func allowCancel(_ enabled: Bool) {

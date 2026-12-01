@@ -17,6 +17,10 @@ enum DictateApp {
     }
 }
 
+private final class IndicatorHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 private final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -57,11 +61,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        studio.refreshTypingPermission()
+    }
+
     private func updateIcon() {
         withObservationTracking {
             let symbol = studio.phase == .listening ? "mic.fill" : "mic"
             item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Dictate, " + studio.status)
-            item.button?.toolTip = "Dictate · " + studio.status
+            item.button?.toolTip = studio.busy ? studio.status : "Click to dictate · Right-click for settings"
         } onChange: { [weak self] in Task { @MainActor in self?.updateIcon() } }
     }
 
@@ -70,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
            let button = item.button {
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -3), in: button)
         } else {
-            showWindow(.settings)
+            studio.toggle(.external)
         }
     }
 
@@ -130,7 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             panel.backgroundColor = .clear
             panel.hasShadow = false
             self.bar = panel
-            panel.contentView = NSHostingView(rootView: RecordingBar(studio: studio).padding(5))
+            panel.contentView = IndicatorHostingView(rootView: RecordingBar(studio: studio).padding(5))
         }
         let size = RecordingBar.size
         placeBar(CGSize(width: size.width + 10, height: size.height + 10))

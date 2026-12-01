@@ -43,6 +43,8 @@ final class Studio {
     var shortcutWorks = true
     var copied = false
     var trusted = AXIsProcessTrusted()
+    var accessHelp = ""
+    @ObservationIgnored private var accessCheck: Task<Void, Never>?
     var devices = AudioDevice.inputs()
     var localeID: String { didSet { defaults.set(localeID, forKey: "locale"); checkModel() } }
     var choice: EngineChoice { didSet { defaults.set(choice.rawValue, forKey: "recognizer"); checkModel() } }
@@ -63,7 +65,7 @@ final class Studio {
     private var session = UUID()
     private var target: InsertionTarget?
     private var destination: Destination = .external
-    private var held = false
+    private var shortcutLatch = ShortcutLatch()
 
     init() {
         let d = UserDefaults.standard
@@ -96,17 +98,20 @@ final class Studio {
     func configure() {
         Shortcuts.shared.event = { [weak self] id, down in
             guard let self else { return }
-            if id == 1 {
-                if down && !held && !busy { held = true; start(.external) }
-                if !down && held { held = false; stop() }
-            } else if id == 2 && down { toggle(.external) }
-            else if id == 3 && down { cancel() }
+            if id == 3 {
+                if down { cancel() }
+                return
+            }
+            if shortcutLatch.firstPress(id, pressed: down) { toggle(.external) }
         }
         updateShortcuts()
         checkModel()
     }
 
-    private func updateShortcuts() { shortcutWorks = Shortcuts.shared.configure(shortcut) }
+    private func updateShortcuts() {
+        shortcutLatch = ShortcutLatch()
+        shortcutWorks = Shortcuts.shared.configure(shortcut)
+    }
 
     func languageName(_ locale: Locale) -> String {
         Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
@@ -257,7 +262,6 @@ final class Studio {
 
     private func resetSession() {
         session = UUID()
-        held = false
         task?.cancel()
         proofreader = nil
         watchdog?.cancel()
@@ -293,10 +297,50 @@ final class Studio {
 
     func clearLast() { original = ""; last = ""; preview = ""; copied = false; if !busy { close() } }
 
-    func refreshAccess() { trusted = AXIsProcessTrusted(); devices = AudioDevice.inputs() }
+    func refreshAccess() {
+        refreshTypingPermission()
+        devices = AudioDevice.inputs()
+    }
+
+    func refreshTypingPermission() {
+        trusted = AXIsProcessTrusted()
+        if trusted {
+            accessHelp = ""
+            accessCheck?.cancel()
+            accessCheck = nil
+        }
+    }
 
     func requestAccess() {
+        refreshTypingPermission()
+        guard !trusted else { return }
+        // Register this executable with macOS even when its first-run prompt has already been dismissed.
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        trusted = AXIsProcessTrustedWithOptions(options)
+        _ = AXIsProcessTrustedWithOptions(options)
+        let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+        let paneName: String
+        if #available(macOS 27.3, *) {
+            paneName = "System & App Protection Override"
+            accessHelp = "Select Dictate or click + to add it. Choose the apps where you want to type."
+        } else {
+            paneName = "Accessibility"
+            accessHelp = "Turn on Dictate. If it’s missing, click + to add it."
+        }
+        if !NSWorkspace.shared.open(pane) {
+            accessHelp = "Open System Settings → Privacy & Security → " + paneName + ". " + accessHelp
+        }
+        accessCheck?.cancel()
+        accessCheck = Task { [weak self] in
+            for _ in 0..<120 {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { return }
+                self.refreshTypingPermission()
+                if self.trusted { return }
+            }
+        }
+    }
+
+    func revealApp() {
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
 }

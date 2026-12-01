@@ -15,7 +15,9 @@ struct InsertionTarget {
     private let window: AXUIElement
 
     static func capture() -> Self? {
-        guard AXIsProcessTrusted(), let app = NSWorkspace.shared.frontmostApplication,
+        // macOS can authorize individual editors. The AX calls below check the
+        // frontmost app's actual permission and return no target if denied.
+        guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
         let blocked = ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "org.alacritty"]
         guard !blocked.contains(app.bundleIdentifier ?? "") else { return nil }
