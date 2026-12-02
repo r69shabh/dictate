@@ -4,7 +4,7 @@ import AVFoundation
 import Speech
 import FoundationModels
 
-enum Phase { case idle, preparing, listening, finishing, delivery, done, recover, problem }
+enum Phase { case idle, preparing, listening, finishing, done, recover, problem }
 enum Page: String, CaseIterable, Identifiable {
     case settings = "Dictation"
     case language = "Speech & Language"
@@ -15,7 +15,7 @@ enum Page: String, CaseIterable, Identifiable {
 
     var searchTerms: String {
         switch self {
-        case .settings: "microphone input audio keyboard shortcuts hands-free accessibility permissions writing style grammar proofread insertion"
+        case .settings: "microphone input audio keyboard shortcuts hands-free paste clipboard writing style grammar proofread insertion"
         case .language: "recognizer offline model download spoken language locale"
         case .dictionary: "vocabulary preferred spelling spoken forms names words"
         case .transcript: "last result copy clear practice original transcription"
@@ -42,9 +42,6 @@ final class Studio {
     var lastFinished: Date?
     var shortcutWorks = true
     var copied = false
-    var trusted = AXIsProcessTrusted()
-    var accessHelp = ""
-    @ObservationIgnored private var accessCheck: Task<Void, Never>?
     var devices = AudioDevice.inputs()
     var localeID: String { didSet { defaults.set(localeID, forKey: "locale"); checkModel() } }
     var choice: EngineChoice { didSet { defaults.set(choice.rawValue, forKey: "recognizer"); checkModel() } }
@@ -63,7 +60,9 @@ final class Studio {
     @ObservationIgnored private var dismissTask: Task<Void, Never>?
     private let defaults = UserDefaults.standard
     private var session = UUID()
-    private var target: InsertionTarget?
+    private var insertionTarget: InsertionTarget?
+    var accessHelp = ""
+    private var startingClipboardCount: Int?
     private var destination: Destination = .external
     private var shortcutLatch = ShortcutLatch()
 
@@ -77,7 +76,7 @@ final class Studio {
         vocabulary = (try? JSONDecoder().decode([VocabularyWord].self, from: d.data(forKey: "vocabulary") ?? Data())) ?? []
     }
 
-    var busy: Bool { [.preparing, .listening, .finishing, .delivery].contains(phase) }
+    var busy: Bool { [.preparing, .listening, .finishing].contains(phase) }
     var canCancel: Bool { [.preparing, .listening, .finishing].contains(phase) }
     var cleanupAvailable: Bool {
         SystemLanguageModel.default.availability == .available && SystemLanguageModel.default.supportsLocale(Locale(identifier: localeID))
@@ -88,8 +87,7 @@ final class Studio {
         case .preparing: "Getting ready"
         case .listening: "Listening"
         case .finishing: "Finishing"
-        case .delivery: "Inserting"
-        case .done: destination == .practice ? "Practice complete" : "Inserted"
+        case .done: destination == .practice ? "Practice complete" : (copied ? "Copied" : "Inserted")
         case .recover: "Ready to copy"
         case .problem: "Dictation paused"
         }
@@ -158,7 +156,8 @@ final class Studio {
         session = UUID()
         let token = session
         self.destination = destination
-        target = destination == .external ? InsertionTarget.capture() : nil
+        insertionTarget = destination == .external ? InsertionTarget.capture() : nil
+        startingClipboardCount = destination == .external ? NSPasteboard.general.changeCount : nil
         preview = ""
         meter = Array(repeating: 0, count: 12)
         message = ""
@@ -226,19 +225,24 @@ final class Studio {
                 lastFinished = .now
                 last = final
                 Shortcuts.shared.allowCancel(false)
-                phase = .delivery
-                if destination == .practice {
-                    phase = .done
-                } else {
-                    let inserted = await target?.insert(final, locale: Locale(identifier: localeID)) ?? false
-                    guard session == token else { return }
-                    phase = inserted ? .done : .recover
-                }
+                deliver(final, destination: destination, to: .general, startingCount: startingClipboardCount)
                 self.recording = nil
-                target = nil
-                if phase == .done { dismiss(after: 2) }
+                insertionTarget = nil
+                startingClipboardCount = nil
             } catch { if session == token { fail(error.localizedDescription) } }
         }
+    }
+
+    func deliver(_ final: String, destination: Destination, to board: NSPasteboard, startingCount: Int?) {
+        if destination == .external {
+            guard insertionTarget?.insert(final, locale: Locale(identifier: localeID), board: board, startingCount: startingCount) == true else {
+                phase = .recover
+                message = "Dictate couldn’t confirm insertion. Check that the same text field is focused and that your editor is allowed in Dictation settings."
+                return
+            }
+        }
+        phase = .done
+        dismiss(after: destination == .external ? 4 : 2)
     }
 
     func cancel() {
@@ -267,7 +271,8 @@ final class Studio {
         watchdog?.cancel()
         recording?.cancel()
         recording = nil
-        target = nil
+        insertionTarget = nil
+        startingClipboardCount = nil
         meter = Array(repeating: 0, count: 12)
         Shortcuts.shared.allowCancel(false)
     }
@@ -290,57 +295,18 @@ final class Studio {
     func copyLast(originalVersion: Bool = false) {
         let value = originalVersion ? original : last
         guard !value.isEmpty else { return }
-        NSPasteboard.general.clearContents()
-        copied = NSPasteboard.general.setString(value, forType: .string)
-        if phase == .recover { dismiss(after: 1) }
+        copied = TranscriptPaste.write(value, to: .general)
+        if copied && phase == .recover { phase = .done; dismiss(after: 4) }
     }
 
     func clearLast() { original = ""; last = ""; preview = ""; copied = false; if !busy { close() } }
 
-    func refreshAccess() {
-        refreshTypingPermission()
-        devices = AudioDevice.inputs()
-    }
-
-    func refreshTypingPermission() {
-        trusted = AXIsProcessTrusted()
-        if trusted {
-            accessHelp = ""
-            accessCheck?.cancel()
-            accessCheck = nil
-        }
-    }
-
-    func requestAccess() {
-        refreshTypingPermission()
-        guard !trusted else { return }
-        // Register this executable with macOS even when its first-run prompt has already been dismissed.
-        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
+    func openEditorPermissions() {
         let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
-        let paneName: String
-        if #available(macOS 27.3, *) {
-            paneName = "System & App Protection Override"
-            accessHelp = "Select Dictate or click + to add it. Choose the apps where you want to type."
-        } else {
-            paneName = "Accessibility"
-            accessHelp = "Turn on Dictate. If it’s missing, click + to add it."
-        }
         if !NSWorkspace.shared.open(pane) {
-            accessHelp = "Open System Settings → Privacy & Security → " + paneName + ". " + accessHelp
-        }
-        accessCheck?.cancel()
-        accessCheck = Task { [weak self] in
-            for _ in 0..<120 {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled, let self else { return }
-                self.refreshTypingPermission()
-                if self.trusted { return }
-            }
+            accessHelp = "Open System Settings → Privacy & Security to choose where Dictate can type."
         }
     }
 
-    func revealApp() {
-        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-    }
+    func refreshDevices() { devices = AudioDevice.inputs() }
 }

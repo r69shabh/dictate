@@ -61,10 +61,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    func applicationDidBecomeActive(_ notification: Notification) {
-        studio.refreshTypingPermission()
-    }
-
     private func updateIcon() {
         withObservationTracking {
             let symbol = studio.phase == .listening ? "mic.fill" : "mic"
@@ -115,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func showWindow(_ page: Page) {
         if settingsWindow == nil { settingsWindow = SettingsWindow(studio: studio) }
-        studio.refreshAccess()
+        studio.refreshDevices()
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.reveal(page)
     }

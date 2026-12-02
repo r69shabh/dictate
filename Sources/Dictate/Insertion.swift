@@ -19,8 +19,8 @@ struct InsertionTarget {
         // frontmost app's actual permission and return no target if denied.
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
-        let blocked = ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "org.alacritty"]
-        guard !blocked.contains(app.bundleIdentifier ?? "") else { return nil }
+        let terminals = ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "org.alacritty"]
+        guard !terminals.contains(app.bundleIdentifier ?? "") else { return nil }
         let root = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(root, 0.15)
         guard let focused = attribute(root, kAXFocusedUIElementAttribute), CFGetTypeID(focused) == AXUIElementGetTypeID(),
@@ -66,48 +66,54 @@ struct InsertionTarget {
         return text
     }
 
-    func insert(_ raw: String, locale: Locale) async -> Bool {
-        guard matches(Self.capture()) else { return false }
+    func insert(_ raw: String, locale: Locale, board: NSPasteboard, startingCount: Int?) -> Bool {
+        guard !raw.isEmpty, matches(Self.capture()) else { return false }
         let text = Self.spaced(raw, before: neighbor(at: range.location - 1),
                                after: neighbor(at: range.location + range.length), locale: locale)
-        guard matches(Self.capture()) else { return false }
         var writable = DarwinBoolean(false)
-        if AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &writable) == .success, writable.boolValue {
-            return AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString) == .success
+        if AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &writable) == .success,
+           writable.boolValue, matches(Self.capture()) {
+            let result = AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString)
+            if result == .success { return true }
+            // A timed-out edit may have succeeded. Never retry it into the document.
+            if result == .cannotComplete { return false }
         }
-        // Only borrow a plain-text or empty clipboard. Rich, promised, and private
-        // clipboard items are left alone. The user can explicitly choose Copy instead.
-        let board = NSPasteboard.general
-        let initialCount = board.changeCount
-        let types = board.types ?? []
-        guard types.isEmpty || (types == [.string] && board.pasteboardItems?.count == 1) else { return false }
-        let previous = board.string(forType: .string)
-        guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true),
-              let up = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: false),
-              initialCount == board.changeCount, matches(Self.capture()) else { return false }
+
+        // Some editors only support Paste through their Edit menu. Ask that
+        // specific process to perform its enabled Paste action.
+        guard let paste = pasteMenuItem(), matches(Self.capture()),
+              TranscriptPaste.write(text, to: board, ifUnchangedSince: startingCount),
+              matches(Self.capture()) else { return false }
+        return AXUIElementPerformAction(paste, kAXPressAction as CFString) == .success
+    }
+
+    private func pasteMenuItem() -> AXUIElement? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.15)
+        guard let menuBar = attribute(app, kAXMenuBarAttribute), CFGetTypeID(menuBar) == AXUIElementGetTypeID(),
+              let headings = attribute(menuBar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement] else { return nil }
+        for heading in headings {
+            guard let menu = (attribute(heading, kAXChildrenAttribute) as? [AXUIElement])?.first,
+                  let items = attribute(menu, kAXChildrenAttribute) as? [AXUIElement] else { continue }
+            if let paste = items.first(where: {
+                (attribute($0, kAXMenuItemCmdCharAttribute) as? String)?.lowercased() == "v" &&
+                (attribute($0, kAXMenuItemCmdModifiersAttribute) as? NSNumber)?.intValue == 0 &&
+                (attribute($0, kAXEnabledAttribute) as? Bool) == true
+            }) { return paste }
+        }
+        return nil
+    }
+}
+
+@MainActor
+enum TranscriptPaste {
+    /// Writing one typed item also replaces the previous clipboard contents.
+    /// The change count lets us respect a copy made while dictation was running.
+    static func write(_ text: String, to board: NSPasteboard, ifUnchangedSince count: Int? = nil) -> Bool {
+        guard !text.isEmpty, count == nil || count == board.changeCount else { return false }
+        let item = NSPasteboardItem()
+        guard item.setString(text, forType: .string) else { return false }
         board.clearContents()
-        guard board.setString(text, forType: .string) else {
-            if let previous { board.setString(previous, forType: .string) }
-            return false
-        }
-        let stamp = board.changeCount
-        down.flags = .maskCommand
-        up.flags = .maskCommand
-        down.postToPid(pid)
-        up.postToPid(pid)
-        // Avoid reading the document. Verify the selection advanced as expected.
-        let end = range.location + (text as NSString).length
-        var confirmed = false
-        for _ in 0..<12 {
-            try? await Task.sleep(for: .milliseconds(40))
-            if let after = Self.capture(), after.pid == pid, CFEqual(after.element, element),
-               after.range.length == 0, after.range.location == end,
-               end != range.location || range.length > 0 { confirmed = true; break }
-        }
-        if board.changeCount == stamp {
-            board.clearContents()
-            if let previous { board.setString(previous, forType: .string) }
-        }
-        return confirmed
+        return board.writeObjects([item])
     }
 }

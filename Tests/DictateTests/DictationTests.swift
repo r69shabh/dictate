@@ -59,13 +59,36 @@ private func grammarAndLanguage() {
 @MainActor private func stableIndicatorSize() {
     let model = Studio()
     let expected = RecordingBar.size
-    for phase: Phase in [.preparing, .listening, .finishing, .delivery, .recover, .done, .problem] {
+    for phase: Phase in [.preparing, .listening, .finishing, .recover, .done, .problem] {
         model.phase = phase
         model.preview = String(repeating: "Long transcript नमस्ते ", count: 100)
         model.message = String(repeating: "A detailed error. ", count: 100)
         let host = NSHostingView(rootView: RecordingBar(studio: model))
         precondition(host.fittingSize == expected, "Indicator resized during " + model.status)
     }
+}
+
+@MainActor private func tryPasteInEditor() {
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let studio = Studio()
+    studio.last = "नमस्ते 👋"
+    precondition(TranscriptPaste.write(studio.last, to: board))
+    let editor = NSTextView()
+    editor.string = "Before OLD after"
+    editor.setSelectedRange(NSRange(location: 7, length: 3))
+    precondition(editor.readSelection(from: board, type: .string))
+    precondition(editor.string == "Before नमस्ते 👋 after")
+
+    let firstCopy = board.changeCount
+    precondition(TranscriptPaste.write("A newer copy", to: board))
+    precondition(!TranscriptPaste.write("Another result", to: board, ifUnchangedSince: firstCopy))
+    studio.deliver("Another result", destination: .external, to: board, startingCount: firstCopy)
+    precondition(studio.phase == .recover && board.string(forType: .string) == "A newer copy")
+    studio.deliver("Practice", destination: .practice, to: board, startingCount: nil)
+    precondition(board.string(forType: .string) == "A newer copy")
+
+    studio.close()
 }
 
 @main enum RegressionChecks {
@@ -77,6 +100,7 @@ private func grammarAndLanguage() {
         benchmarkCountsWordErrors()
         grammarAndLanguage()
         let english = Locale(identifier: "en-US")
+        tryPasteInEditor()
         precondition(InsertionTarget.spaced("Next.", before: ".", after: nil, locale: english) == " Next.")
         precondition(InsertionTarget.spaced("word", before: " ", after: ",", locale: english) == "word")
         precondition(InsertionTarget.spaced("今日", before: "は", after: "が", locale: Locale(identifier: "ja-JP")) == "今日")

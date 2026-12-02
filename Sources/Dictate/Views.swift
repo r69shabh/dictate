@@ -34,18 +34,16 @@ struct GeneralSettings: View {
                 }
             }.disabled(studio.busy)
             Section {
-                LabeledContent("Type into other apps") {
-                    if studio.trusted { Label("Enabled", systemImage: "checkmark.circle").foregroundStyle(.secondary) }
-                    else { Button("Open Accessibility Settings…") { studio.requestAccess() } }
+                LabeledContent("Insert at cursor") {
+                    Button("Choose Apps…") { studio.openEditorPermissions() }
                 }
-                if !studio.trusted && !studio.accessHelp.isEmpty {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(studio.accessHelp).foregroundStyle(.secondary)
-                        Button("Show Dictate in Finder", systemImage: "folder") { studio.revealApp() }
-                    }
-                }
+                if !studio.accessHelp.isEmpty { Text(studio.accessHelp).foregroundStyle(.secondary) }
             } header: { Text("Text insertion") } footer: {
-                Text("Press \(studio.shortcut.label) once or click the menu-bar microphone. Click Stop when you’re finished.")
+                if #available(macOS 27.3, *) {
+                    Text("In System & App Protection Override, add Dictate and choose the apps where you write. When you stop recording, Dictate inserts the text at your cursor.")
+                } else {
+                    Text("Allow Dictate in Accessibility to insert text at your cursor when you stop recording.")
+                }
             }
         }.formStyle(.grouped)
     }
@@ -157,7 +155,7 @@ struct TranscriptView: View {
                         Text(date, style: .time).font(.caption).foregroundStyle(.secondary)
                     }
                 }
-            } footer: { Text("Only the latest transcript is kept, until you quit Dictate.") }
+            } footer: { Text("Dictate keeps the latest transcript until you quit. Copied text stays on the clipboard until replaced.") }
             Section {
                 HStack {
                     if studio.busy {
@@ -202,9 +200,9 @@ struct RecordingBar: View {
                         .font(.system(size: 12, weight: .semibold))
                         .frame(minWidth: 46, minHeight: 28).contentShape(Rectangle())
                 }.help("Stop recording and finish dictation")
-            case .finishing, .delivery, .preparing:
+            case .finishing, .preparing:
                 ProgressView().controlSize(.mini)
-                Text(studio.phase == .delivery ? "Inserting" : studio.phase == .preparing ? "Preparing" : "Finishing")
+                Text(studio.phase == .preparing ? "Preparing" : "Finishing")
             case .recover:
                 Button { studio.copyLast() } label: { Label(studio.copied ? "Copied" : "Copy text", systemImage: "doc.on.doc") }
                 Button { studio.close() } label: { Image(systemName: "xmark.circle.fill") }.help("Dismiss")
