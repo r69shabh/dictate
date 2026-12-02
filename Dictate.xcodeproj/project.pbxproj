@@ -9,35 +9,77 @@
 /* Begin PBXBuildFile section */
 		0403D5B5F14C2760E082E410 /* Shortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 827FCFCC4657B10DA80B7FAF /* Shortcuts.swift */; };
 		0563D02377D42D2E7DB21A88 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33748D9D116EBF3CB82174FB /* App.swift */; };
+		2893E2747C3FA375B8B922D0 /* ActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ACBAE12EBD13424D8168C57 /* ActivityAttributes.swift */; };
 		2EAD9E400ED93E794B95640F /* SettingsWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75586A2FBCBC14BAFA1BA782 /* SettingsWindow.swift */; };
+		40F0DE0B6928BFAF16A25129 /* DictateActivity.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 55CA22F9DA315E236BBD6C0F /* DictateActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		547C6CB1CE16928B664A916A /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 29BC4B8997B14BF751D34A60 /* Cocoa.framework */; };
 		573E5AA60CC724CD8AD61B2C /* Studio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4124D77520E82F4892E92F10 /* Studio.swift */; };
 		69C0CB60BF9F89A49B81D95F /* Transcription.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3D047644B66ED6D4CE03B39 /* Transcription.swift */; };
+		6F6BE23364C9C5F04D3CF1C6 /* DictationWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A81DC0167F4D8B9CB714EEB /* DictationWidget.swift */; };
 		7336DB614B67E504C64D9178 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 1CE5981A015CF858243FE721 /* AppIcon.icon */; };
+		818EFD837F2FC260292FB23C /* ActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ACBAE12EBD13424D8168C57 /* ActivityAttributes.swift */; };
 		947ADC7C7FA004ABDDC7874D /* TextProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E7FB966B1A2201F98B871D4 /* TextProcessing.swift */; };
 		AD32D323B16E3DB7201DEC89 /* Benchmark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 463B60D959B2B331FB7806D9 /* Benchmark.swift */; };
 		BB31EE587A0324C89F8F99CF /* Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9183BC994EE501AD9C499B66 /* Views.swift */; };
+		E2C3B3260FC9CFE79725DF8A /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 29BC4B8997B14BF751D34A60 /* Cocoa.framework */; };
 		FA1DAE11887ADD78BCBE54D8 /* Insertion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 358A77EEB1EF04E212DF06DA /* Insertion.swift */; };
+		FBEC3758E85550628C9F66F7 /* MenuActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF4A9CB31FB30D4FB7564904 /* MenuActivity.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		439180BB6249579BE70FC5A0 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A7E0D52ADA0A8E054860DBC5 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CB0A0D943CEBEEE24B70430F;
+			remoteInfo = DictateActivity;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		D6E42008EC6D26C58E02E81D /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				40F0DE0B6928BFAF16A25129 /* DictateActivity.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		1CE5981A015CF858243FE721 /* AppIcon.icon */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
-		29BC4B8997B14BF751D34A60 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
+		29BC4B8997B14BF751D34A60 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = System/Library/Frameworks/Cocoa.framework; sourceTree = SDKROOT; };
+		2A81DC0167F4D8B9CB714EEB /* DictationWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DictationWidget.swift; sourceTree = "<group>"; };
 		33748D9D116EBF3CB82174FB /* App.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		358A77EEB1EF04E212DF06DA /* Insertion.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Insertion.swift; sourceTree = "<group>"; };
 		4124D77520E82F4892E92F10 /* Studio.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Studio.swift; sourceTree = "<group>"; };
 		463B60D959B2B331FB7806D9 /* Benchmark.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Benchmark.swift; sourceTree = "<group>"; };
+		55CA22F9DA315E236BBD6C0F /* DictateActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DictateActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		5ACBAE12EBD13424D8168C57 /* ActivityAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ActivityAttributes.swift; sourceTree = "<group>"; };
 		75586A2FBCBC14BAFA1BA782 /* SettingsWindow.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SettingsWindow.swift; sourceTree = "<group>"; };
 		7E7FB966B1A2201F98B871D4 /* TextProcessing.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TextProcessing.swift; sourceTree = "<group>"; };
 		827FCFCC4657B10DA80B7FAF /* Shortcuts.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Shortcuts.swift; sourceTree = "<group>"; };
 		9183BC994EE501AD9C499B66 /* Views.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
 		AC2718A64D37530317F74ADC /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AF4A9CB31FB30D4FB7564904 /* MenuActivity.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MenuActivity.swift; sourceTree = "<group>"; };
 		C0A543DD401979517CDDABDE /* Dictate.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Dictate.entitlements; sourceTree = "<group>"; };
 		F3D047644B66ED6D4CE03B39 /* Transcription.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Transcription.swift; sourceTree = "<group>"; };
 		FA099E0FC7ADFE744A2446F7 /* Dictate.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Dictate.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		937F79D3B4972698AC912822 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E2C3B3260FC9CFE79725DF8A /* Cocoa.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		BC9CD813608ACE0D104D7A37 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -49,10 +91,20 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		2C34C842F9073C941539CA23 /* Dictate Activity */ = {
+			isa = PBXGroup;
+			children = (
+				2A81DC0167F4D8B9CB714EEB /* DictationWidget.swift */,
+			);
+			name = "Dictate Activity";
+			path = Sources/DictateActivity;
+			sourceTree = "<group>";
+		};
 		51D67D64AA525C2BD23C1796 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				FA099E0FC7ADFE744A2446F7 /* Dictate.app */,
+				55CA22F9DA315E236BBD6C0F /* DictateActivity.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -80,6 +132,8 @@
 				F3D047644B66ED6D4CE03B39 /* Transcription.swift */,
 				9183BC994EE501AD9C499B66 /* Views.swift */,
 				75586A2FBCBC14BAFA1BA782 /* SettingsWindow.swift */,
+				5ACBAE12EBD13424D8168C57 /* ActivityAttributes.swift */,
+				AF4A9CB31FB30D4FB7564904 /* MenuActivity.swift */,
 			);
 			name = Dictate;
 			path = Sources/Dictate;
@@ -92,6 +146,7 @@
 				FC153BAFB93B0D04FCAA6FF7 /* Frameworks */,
 				83E0F86837D811E4B347E959 /* Dictate */,
 				833B34AAD20DC6D20A7363AF /* Resources */,
+				2C34C842F9073C941539CA23 /* Dictate Activity */,
 			);
 			sourceTree = "<group>";
 		};
@@ -114,6 +169,23 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		CB0A0D943CEBEEE24B70430F /* DictateActivity */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E28511D728481C8C99053A7B /* Build configuration list for PBXNativeTarget "DictateActivity" */;
+			buildPhases = (
+				5E8CA2E31A1EC23F1E6F796D /* Sources */,
+				937F79D3B4972698AC912822 /* Frameworks */,
+				216B7D6ED4D9DFF282E579E6 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = DictateActivity;
+			productName = DictateActivity;
+			productReference = 55CA22F9DA315E236BBD6C0F /* DictateActivity.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		DA41F1B77E2ADE164D5C7695 /* Dictate */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = AA904DA9B1C56E546CF6622E /* Build configuration list for PBXNativeTarget "Dictate" */;
@@ -121,10 +193,12 @@
 				07C5E695EDAE29E08B68C31D /* Sources */,
 				BC9CD813608ACE0D104D7A37 /* Frameworks */,
 				8B09F2A344C00431454A083E /* Resources */,
+				D6E42008EC6D26C58E02E81D /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				C5CB547D6D7BE5F6B3EDDE68 /* PBXTargetDependency */,
 			);
 			name = Dictate;
 			productName = Dictate;
@@ -156,11 +230,19 @@
 			projectRoot = "";
 			targets = (
 				DA41F1B77E2ADE164D5C7695 /* Dictate */,
+				CB0A0D943CEBEEE24B70430F /* DictateActivity */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		216B7D6ED4D9DFF282E579E6 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		8B09F2A344C00431454A083E /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -185,10 +267,30 @@
 				69C0CB60BF9F89A49B81D95F /* Transcription.swift in Sources */,
 				BB31EE587A0324C89F8F99CF /* Views.swift in Sources */,
 				2EAD9E400ED93E794B95640F /* SettingsWindow.swift in Sources */,
+				2893E2747C3FA375B8B922D0 /* ActivityAttributes.swift in Sources */,
+				FBEC3758E85550628C9F66F7 /* MenuActivity.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5E8CA2E31A1EC23F1E6F796D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				818EFD837F2FC260292FB23C /* ActivityAttributes.swift in Sources */,
+				6F6BE23364C9C5F04D3CF1C6 /* DictationWidget.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		C5CB547D6D7BE5F6B3EDDE68 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = DictateActivity;
+			target = CB0A0D943CEBEEE24B70430F /* DictateActivity */;
+			targetProxy = 439180BB6249579BE70FC5A0 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		1D1521735CDB15E0192191AF /* Release */ = {
@@ -321,6 +423,7 @@
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				PRODUCT_BUNDLE_IDENTIFIER = local.voiceflow.mac;
 				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DICTATE_LIVE_ACTIVITIES";
 				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
@@ -340,9 +443,44 @@
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				PRODUCT_BUNDLE_IDENTIFIER = local.voiceflow.mac;
 				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DICTATE_LIVE_ACTIVITIES";
 				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
+		};
+		E3B3E42EA38739B770A0B8AB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Resources/Activity.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = Resources/ActivityInfo.plist;
+				MACOSX_DEPLOYMENT_TARGET = 27.3;
+				PRODUCT_BUNDLE_IDENTIFIER = local.voiceflow.mac.activity;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DICTATE_LIVE_ACTIVITIES";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		FF7BA55D3541FEB80BB471F3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Resources/Activity.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = Resources/ActivityInfo.plist;
+				MACOSX_DEPLOYMENT_TARGET = 27.3;
+				PRODUCT_BUNDLE_IDENTIFIER = local.voiceflow.mac.activity;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DICTATE_LIVE_ACTIVITIES";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
 		};
 /* End XCBuildConfiguration section */
 
@@ -352,6 +490,15 @@
 			buildConfigurations = (
 				B285131E5A1690CF52A82C07 /* Release */,
 				29928F9D6BF50F1976ED6C20 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E28511D728481C8C99053A7B /* Build configuration list for PBXNativeTarget "DictateActivity" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E3B3E42EA38739B770A0B8AB /* Release */,
+				FF7BA55D3541FEB80BB471F3 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

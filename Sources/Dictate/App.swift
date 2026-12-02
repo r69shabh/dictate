@@ -29,6 +29,7 @@ private final class FloatingPanel: NSPanel {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let studio = Studio()
+    private let menuActivity = MenuActivity()
     private var item: NSStatusItem!
     private let menu = NSMenu()
     private var settingsWindow: SettingsWindow?
@@ -61,8 +62,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        Task {
+            await menuActivity.finish()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     private func updateIcon() {
         withObservationTracking {
+            menuActivity.sync(studio: studio)
+            let title = studio.menuActivity && studio.phase != .idle && !studio.nativeActivityVisible ? studio.status : ""
+            item.length = title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
+            item.button?.title = title.isEmpty ? "" : " " + title
+            item.button?.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
             let symbol = studio.phase == .listening ? "mic.fill" : "mic"
             item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Dictate, " + studio.status)
             item.button?.toolTip = studio.busy ? studio.status : "Click to dictate · Right-click for settings"

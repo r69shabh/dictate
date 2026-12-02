@@ -3,6 +3,21 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 app="dist/Dictate.app"
 cache=".build/module-cache"
+sdk_version=$(xcrun --sdk macosx --show-sdk-version)
+IFS=. read -r sdk_major sdk_minor _ <<< "$sdk_version"
+if (( sdk_major > 27 || (sdk_major == 27 && sdk_minor >= 3) )) && xcrun --find xcodebuild >/dev/null 2>&1; then
+  xcodebuild -project Dictate.xcodeproj -target Dictate -configuration Release \
+    CONFIGURATION_BUILD_DIR="$PWD/dist" OBJROOT="$PWD/.build/xcode" \
+    CODE_SIGN_IDENTITY="${VOICEFLOW_SIGN_IDENTITY:--}" build
+  test -x "$app/Contents/PlugIns/DictateActivity.appex/Contents/MacOS/DictateActivity"
+  codesign --verify --deep --strict "$app"
+  echo "$PWD/$app"
+  exit 0
+fi
+# A previous Xcode build may have left a widget in this generated bundle.
+if [[ -d "$app/Contents/PlugIns/DictateActivity.appex" ]]; then
+  rm -rf "$app/Contents/PlugIns/DictateActivity.appex"
+fi
 mkdir -p "$cache" "$app/Contents/MacOS" "$app/Contents/Resources"
 xcrun swiftc -swift-version 6 -O -parse-as-library -module-cache-path "$cache" \
   -target arm64-apple-macos26.0 Sources/Dictate/*.swift -o "$app/Contents/MacOS/Dictate"

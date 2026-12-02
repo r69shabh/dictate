@@ -34,18 +34,44 @@ struct GeneralSettings: View {
                 }
             }.disabled(studio.busy)
             Section {
-                LabeledContent("Insert at cursor") {
+                Picker("Editor", selection: $studio.editorID) {
+                    Text(studio.editorName).tag(studio.editorID)
+                    ForEach(studio.editorChoices.filter { $0.bundleIdentifier != studio.editorID }, id: \.processIdentifier) { app in
+                        if let id = app.bundleIdentifier { Text(app.localizedName ?? id).tag(id) }
+                    }
+                }
+                LabeledContent("Editor access", value: studio.editorAccess)
+                HStack {
                     Button("Choose Apps…") { studio.openEditorPermissions() }
+                    Button("Check Again") { studio.refreshEditorAccess() }
                 }
                 if !studio.accessHelp.isEmpty { Text(studio.accessHelp).foregroundStyle(.secondary) }
-            } header: { Text("Text insertion") } footer: {
-                if #available(macOS 27.3, *) {
-                    Text("In System & App Protection Override, add Dictate and choose the apps where you write. When you stop recording, Dictate inserts the text at your cursor.")
-                } else {
-                    Text("Allow Dictate in Accessibility to insert text at your cursor when you stop recording.")
+            } header: { Text("Insert at cursor") } footer: {
+                VStack(alignment: .leading, spacing: 5) {
+                    if #available(macOS 27.3, *) {
+                        Text("Open your editor, then choose it above. In System Settings, click +, add Dictate, and allow access to that editor.")
+                    } else {
+                        Text("In System Settings → Privacy & Security → Accessibility, add Dictate and turn it on.")
+                    }
+                    Text("Return here to check access. If macOS asks you to quit and reopen Dictate, copy any transcript you want to keep first.")
                 }
             }
+            Section {
+                Toggle("Show dictation activity in the menu bar", isOn: $studio.menuActivity)
+                if !studio.activityNotice.isEmpty && studio.menuActivity { Text(studio.activityNotice).foregroundStyle(.secondary) }
+            } header: { Text("Menu bar") } footer: {
+                Text(MenuActivity.explanation)
+            }
         }.formStyle(.grouped)
+        .onAppear { studio.refreshEditorAccess() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            studio.refreshEditorAccess()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { note in
+            if (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == studio.editorID {
+                studio.refreshEditorAccess()
+            }
+        }
     }
 }
 
@@ -182,7 +208,7 @@ struct RecordingBar: View {
     @Bindable var studio: Studio
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var opaque
-    static let size = CGSize(width: 164, height: 38)
+    static let size = CGSize(width: 240, height: 46)
 
     var body: some View {
         HStack(spacing: 10) {
@@ -204,16 +230,22 @@ struct RecordingBar: View {
                 ProgressView().controlSize(.mini)
                 Text(studio.phase == .preparing ? "Preparing" : "Finishing")
             case .recover:
-                Button { studio.copyLast() } label: { Label(studio.copied ? "Copied" : "Copy text", systemImage: "doc.on.doc") }
+                Text(studio.last).lineLimit(1).truncationMode(.tail)
+                Button { studio.copyLast() } label: { Image(systemName: "doc.on.doc") }.accessibilityLabel("Copy text")
                 Button { studio.close() } label: { Image(systemName: "xmark.circle.fill") }.help("Dismiss")
             case .problem:
                 Button { studio.showResult?(); studio.close() } label: { Label("View details", systemImage: "exclamationmark.circle") }
             case .done:
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.mint)
-                Text(studio.status)
+                Button { studio.showResult?() } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(studio.status).font(.caption2).foregroundStyle(.secondary)
+                        Text(studio.last).lineLimit(1).truncationMode(.tail)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.help("Open the full transcript")
             case .idle: Image(systemName: "waveform")
             }
-        }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(.primary)
+        }.padding(.horizontal, 12).buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(.primary)
             .frame(width: Self.size.width, height: Self.size.height)
             .background { if opaque { Capsule().fill(.background) } }
             .glassEffect(.regular, in: .capsule)

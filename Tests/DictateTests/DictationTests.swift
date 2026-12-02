@@ -62,6 +62,7 @@ private func grammarAndLanguage() {
     for phase: Phase in [.preparing, .listening, .finishing, .recover, .done, .problem] {
         model.phase = phase
         model.preview = String(repeating: "Long transcript नमस्ते ", count: 100)
+        model.last = String(repeating: "Final transcript नमस्ते ", count: 100)
         model.message = String(repeating: "A detailed error. ", count: 100)
         let host = NSHostingView(rootView: RecordingBar(studio: model))
         precondition(host.fittingSize == expected, "Indicator resized during " + model.status)
@@ -112,6 +113,8 @@ private func grammarAndLanguage() {
         let navigation = SettingsNavigation()
         navigation.search = "offline model"
         precondition(navigation.matches == [.language])
+        navigation.search = "dynamic island"
+        precondition(navigation.matches == [.settings])
         navigation.search = "impossible query"
         precondition(navigation.matches.isEmpty)
         navigation.select(.language)
