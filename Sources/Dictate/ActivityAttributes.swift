@@ -1,4 +1,4 @@
-#if DICTATE_LIVE_ACTIVITIES
+#if DICTATE_MACOS_27_3_SDK
 import ActivityKit
 import Foundation
 

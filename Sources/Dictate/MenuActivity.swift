@@ -1,26 +1,31 @@
 import Foundation
-#if DICTATE_LIVE_ACTIVITIES
+#if DICTATE_MACOS_27_3_SDK
 import ActivityKit
 #endif
 
 @MainActor
 final class MenuActivity {
     static var explanation: String {
-        #if DICTATE_LIVE_ACTIVITIES
+        #if DICTATE_MACOS_27_3_SDK
         if #available(macOS 27.3, *) {
             return "Show a Live Activity while dictating. macOS places it in the menu bar or Dynamic Island on supported Macs."
         }
         #endif
-        return "Show recording and insertion status beside the menu-bar microphone."
+        return "Show recording and insertion status beside the menu-bar waveform."
     }
 
-    #if DICTATE_LIVE_ACTIVITIES
+    #if DICTATE_MACOS_27_3_SDK
     private var pending: Task<Void, Never>?
     private var activeID: String?
     private var cleanedUp = false
     private var lastPhase: Phase?
     private var lastEnabled = false
     private var lastStatus = ""
+
+    @available(macOS 27.3, *)
+    private nonisolated static func activity(withID id: String?) -> sending Activity<DictationAttributes>? {
+        Activity<DictationAttributes>.activities.first { $0.id == id }
+    }
 
     func sync(studio: Studio) {
         guard #available(macOS 27.3, *) else { return }
@@ -37,7 +42,7 @@ final class MenuActivity {
                 for leftover in Live.activities { await leftover.end(nil, dismissalPolicy: .immediate) }
                 cleanedUp = true
             }
-            let activity = Live.activities.first { $0.id == activeID }
+            let activity = Self.activity(withID: activeID)
             let content = ActivityContent(state: DictationAttributes.ContentState(status: status, recording: phase == .listening),
                                           staleDate: nil)
             if enabled && [.preparing, .listening, .finishing].contains(phase) {
@@ -46,7 +51,7 @@ final class MenuActivity {
                 } else {
                     do {
                         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-                            studio.activityNotice = "Live Activities are disabled in macOS. Status appears beside the microphone."
+                            studio.activityNotice = "Live Activities are disabled in macOS. Status appears beside the waveform."
                             studio.nativeActivityVisible = false
                             return
                         }
@@ -56,7 +61,7 @@ final class MenuActivity {
                         studio.activityNotice = ""
                     } catch {
                         studio.nativeActivityVisible = false
-                        studio.activityNotice = "macOS couldn’t start a Live Activity. Status appears beside the microphone."
+                        studio.activityNotice = "macOS couldn’t start a Live Activity. Status appears beside the waveform."
                     }
                 }
             } else {

@@ -63,32 +63,16 @@ final class Studio {
     private var session = UUID()
     private var insertionTarget: InsertionTarget?
     var accessHelp = ""
-    var editorID: String {
-        didSet { defaults.set(editorID, forKey: "permissionEditor"); refreshEditorAccess() }
-    }
-    var editorAccess = "Choose an editor to check access"
+    private(set) var hasTypingAccess = false
     var menuActivity: Bool { didSet { defaults.set(menuActivity, forKey: "menuActivity") } }
     var nativeActivityVisible = false
     var activityNotice = ""
-    var editorChoices: [NSRunningApplication] {
-        NSWorkspace.shared.runningApplications.filter {
-            $0.activationPolicy == .regular && $0.bundleIdentifier != nil &&
-            $0.bundleIdentifier != Bundle.main.bundleIdentifier && $0.bundleIdentifier != "com.apple.systempreferences"
-        }.sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
-    }
-    var editorName: String {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: editorID) {
-            return url.deletingPathExtension().lastPathComponent
-        }
-        return editorID
-    }
     private var startingClipboardCount: Int?
     private var destination: Destination = .external
     private var shortcutLatch = ShortcutLatch()
 
     init() {
         let d = UserDefaults.standard
-        editorID = d.string(forKey: "permissionEditor") ?? "com.apple.TextEdit"
         menuActivity = d.bool(forKey: "menuActivity")
         localeID = d.string(forKey: "locale") ?? Locale.current.identifier(.bcp47)
         choice = EngineChoice(rawValue: d.string(forKey: "recognizer") ?? "") ?? .dictation
@@ -179,11 +163,6 @@ final class Studio {
         let token = session
         self.destination = destination
         insertionTarget = destination == .external ? InsertionTarget.capture() : nil
-        if destination == .external, let app = NSWorkspace.shared.frontmostApplication,
-           app.activationPolicy == .regular, let id = app.bundleIdentifier,
-           id != Bundle.main.bundleIdentifier, id != "com.apple.systempreferences" {
-            if editorID != id { editorID = id } else { refreshEditorAccess() }
-        }
         startingClipboardCount = destination == .external ? NSPasteboard.general.changeCount : nil
         preview = ""
         meter = Array(repeating: 0, count: 12)
@@ -264,7 +243,7 @@ final class Studio {
         if destination == .external {
             guard insertionTarget?.insert(final, locale: Locale(identifier: localeID), board: board, startingCount: startingCount) == true else {
                 phase = .recover
-                message = "Dictate couldn’t confirm insertion. Check that the same text field is focused and that your editor is allowed in Dictation settings."
+                message = "Dictate couldn’t confirm insertion. Check that the same text field is focused and that Dictate has typing access in Settings."
                 return
             }
         }
@@ -328,26 +307,23 @@ final class Studio {
 
     func clearLast() { original = ""; last = ""; preview = ""; copied = false; if !busy { close() } }
 
-    func refreshEditorAccess() {
-        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: editorID).first else {
-            editorAccess = "Open " + editorName + " to check access"
-            return
+    func refreshTypingAccess(prompt: Bool = false) {
+        var options: [String: Any] = ["AXTrustedCheckOptionPrompt": prompt]
+        #if DICTATE_MACOS_27_3_SDK
+        if #available(macOS 27.3, *) {
+            options[kAXTrustedCheckOptionTargetBundleIdentifier as String] = kAXTrustedCheckTargetAllApplications
         }
-        let root = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(root, 0.2)
-        var role: CFTypeRef?
-        switch AXUIElementCopyAttributeValue(root, kAXRoleAttribute as CFString, &role) {
-        case .success: editorAccess = "Allowed"
-        case .apiDisabled: editorAccess = "Permission needed"
-        default: editorAccess = "Couldn’t verify access"
-        }
+        #endif
+        hasTypingAccess = AXIsProcessTrustedWithOptions(options as CFDictionary)
     }
 
-    func openEditorPermissions() {
+    func openTypingPermissions() {
+        refreshTypingAccess(prompt: true)
+        guard !hasTypingAccess else { return }
         accessHelp = ""
         let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
         if !NSWorkspace.shared.open(pane) {
-            accessHelp = "Open System Settings → Privacy & Security to choose where Dictate can type."
+            accessHelp = "Open System Settings → Privacy & Security to manage Dictate’s typing access."
         }
     }
 

@@ -34,26 +34,22 @@ struct GeneralSettings: View {
                 }
             }.disabled(studio.busy)
             Section {
-                Picker("Editor", selection: $studio.editorID) {
-                    Text(studio.editorName).tag(studio.editorID)
-                    ForEach(studio.editorChoices.filter { $0.bundleIdentifier != studio.editorID }, id: \.processIdentifier) { app in
-                        if let id = app.bundleIdentifier { Text(app.localizedName ?? id).tag(id) }
+                LabeledContent("Typing access") {
+                    if studio.hasTypingAccess {
+                        Label("Allowed", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Button("Open System Settings…") { studio.openTypingPermissions() }
                     }
-                }
-                LabeledContent("Editor access", value: studio.editorAccess)
-                HStack {
-                    Button("Choose Apps…") { studio.openEditorPermissions() }
-                    Button("Check Again") { studio.refreshEditorAccess() }
                 }
                 if !studio.accessHelp.isEmpty { Text(studio.accessHelp).foregroundStyle(.secondary) }
             } header: { Text("Insert at cursor") } footer: {
-                VStack(alignment: .leading, spacing: 5) {
+                if !studio.hasTypingAccess {
                     if #available(macOS 27.3, *) {
-                        Text("Open your editor, then choose it above. In System Settings, click +, add Dictate, and allow access to that editor.")
+                        Text("In System & App Protection Override, add Dictate and choose “Control Your Entire Mac and All Apps.” Return here to check access. Reopen Dictate if macOS asks.")
                     } else {
-                        Text("In System Settings → Privacy & Security → Accessibility, add Dictate and turn it on.")
+                        Text("In Privacy & Security → Accessibility, turn on Dictate. Return here to check access. Reopen Dictate if macOS asks.")
                     }
-                    Text("Return here to check access. If macOS asks you to quit and reopen Dictate, copy any transcript you want to keep first.")
                 }
             }
             Section {
@@ -63,15 +59,11 @@ struct GeneralSettings: View {
                 Text(MenuActivity.explanation)
             }
         }.formStyle(.grouped)
-        .onAppear { studio.refreshEditorAccess() }
+        .onAppear { studio.refreshTypingAccess() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            studio.refreshEditorAccess()
+            studio.refreshTypingAccess()
         }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { note in
-            if (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == studio.editorID {
-                studio.refreshEditorAccess()
-            }
-        }
+
     }
 }
 

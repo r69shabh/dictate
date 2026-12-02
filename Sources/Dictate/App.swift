@@ -77,8 +77,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.length = title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
             item.button?.title = title.isEmpty ? "" : " " + title
             item.button?.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
-            let symbol = studio.phase == .listening ? "mic.fill" : "mic"
+            let symbol = studio.phase == .listening ? "stop.circle.fill" : "waveform"
             item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Dictate, " + studio.status)
+            item.button?.image?.isTemplate = true
             item.button?.toolTip = studio.busy ? studio.status : "Click to dictate · Right-click for settings"
         } onChange: { [weak self] in Task { @MainActor in self?.updateIcon() } }
     }

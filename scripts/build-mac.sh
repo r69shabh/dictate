@@ -3,6 +3,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 app="dist/Dictate.app"
 cache=".build/module-cache"
+if [[ -z "${DEVELOPER_DIR:-}" && "$(xcode-select -p)" == "/Library/Developer/CommandLineTools" ]]; then
+  for xcode_app in /Applications/Xcode.app /Applications/Xcode-beta.app; do
+    if [[ -x "$xcode_app/Contents/Developer/usr/bin/xcodebuild" ]]; then
+      export DEVELOPER_DIR="$xcode_app/Contents/Developer"
+      break
+    fi
+  done
+fi
 sdk_version=$(xcrun --sdk macosx --show-sdk-version)
 IFS=. read -r sdk_major sdk_minor _ <<< "$sdk_version"
 if (( sdk_major > 27 || (sdk_major == 27 && sdk_minor >= 3) )) && xcrun --find xcodebuild >/dev/null 2>&1; then
