@@ -53,10 +53,18 @@ struct GeneralSettings: View {
                 }
             }
             Section {
-                Toggle("Show dictation activity in the menu bar", isOn: $studio.menuActivity)
-                if !studio.activityNotice.isEmpty && studio.menuActivity { Text(studio.activityNotice).foregroundStyle(.secondary) }
-            } header: { Text("Menu bar") } footer: {
-                Text(MenuActivity.explanation)
+                Picker("Show recording as", selection: $studio.usesLiveActivity) {
+                    Text("Floating Bar").tag(false)
+                    Text("Live Activity").tag(true)
+                }.pickerStyle(.segmented).disabled(studio.busy || !MenuActivity.supported)
+            } header: { Text("Recording indicator") } footer: {
+                if !MenuActivity.supported {
+                    Text("Live Activities require macOS 27.3 or later and a build with the Dictate widget.")
+                } else if studio.usesLiveActivity {
+                    Text(studio.activityNotice.isEmpty ? "Expand the Live Activity in the menu bar or Dynamic Island to stop recording." : studio.activityNotice)
+                } else {
+                    Text("A floating bar with a Stop button appears at the bottom of your screen.")
+                }
             }
         }.formStyle(.grouped)
         .onAppear { studio.refreshTypingAccess() }

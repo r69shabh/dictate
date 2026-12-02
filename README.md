@@ -10,7 +10,7 @@ Place the cursor in an editable field. Press **Control–Option–Space** once o
 
 **Proofread** uses the on-device Apple Foundation Model for supported languages and preserves a basic formatting fallback. **As Dictated** uses the recognizer's punctuation and personal vocabulary. Each recording uses one selected recognition locale. Audio and the latest transcript are held in memory. The native Paste fallback places its text on the clipboard. **Dictate Here** keeps practice results inside the app until you choose Copy.
 
-Enable **Show dictation activity in the menu bar** in Dictation settings for recording and insertion status. Builds made with Xcode and a macOS 27.3 or newer SDK include a WidgetKit Live Activity. On supported Macs, macOS chooses the menu bar or Dynamic Island presentation. Earlier systems and Command Line Tools builds show status beside the waveform. The Live Activity contains session status and elapsed time only.
+Choose **Dictation → Recording indicator → Floating Bar** or **Live Activity**. The floating bar sits at the bottom of the screen. The Live Activity appears in the menu bar or Dynamic Island on supported Macs. Expand it and click **Stop**, or press your dictation shortcut again. The Live Activity shows recording status and elapsed time. If macOS cannot display it, Dictate uses the floating bar for that session.
 
 ## Development
 

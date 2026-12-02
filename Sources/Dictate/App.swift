@@ -46,8 +46,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         installEditingMenu()
         updateIcon()
-        studio.presentBar = { [weak self] in self?.showBar() }
-        studio.hideBar = { [weak self] in self?.bar?.orderOut(nil) }
+        #if DICTATE_MACOS_27_3_SDK
+        if #available(macOS 27.3, *) {
+            StopDictationIntent.stop = { [weak self] sessionID in
+                guard let studio = self?.studio, studio.session.uuidString == sessionID,
+                      studio.phase == .listening else { return }
+                studio.stop()
+            }
+        }
+        #endif
         studio.showResult = { [weak self] in self?.showWindow(.transcript) }
         studio.configure()
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
@@ -73,10 +80,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateIcon() {
         withObservationTracking {
             menuActivity.sync(studio: studio)
-            let title = studio.menuActivity && studio.phase != .idle && !studio.nativeActivityVisible ? studio.status : ""
-            item.length = title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
-            item.button?.title = title.isEmpty ? "" : " " + title
-            item.button?.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+            if studio.showsFloatingBar {
+                if bar?.isVisible != true { showBar() }
+            } else if bar?.isVisible == true {
+                bar?.orderOut(nil)
+            }
             let symbol = studio.phase == .listening ? "stop.circle.fill" : "waveform"
             item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Dictate, " + studio.status)
             item.button?.image?.isTemplate = true

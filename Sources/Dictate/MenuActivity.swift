@@ -5,16 +5,16 @@ import ActivityKit
 
 @MainActor
 final class MenuActivity {
-    static var explanation: String {
+    static var supported: Bool {
         #if DICTATE_MACOS_27_3_SDK
-        if #available(macOS 27.3, *) {
-            return "Show a Live Activity while dictating. macOS places it in the menu bar or Dynamic Island on supported Macs."
-        }
+        if #available(macOS 27.3, *) { return true }
         #endif
-        return "Show recording and insertion status beside the menu-bar waveform."
+        return false
     }
 
     #if DICTATE_MACOS_27_3_SDK
+    private var stateMonitor: Task<Void, Never>?
+    private var lastSession: UUID?
     private var pending: Task<Void, Never>?
     private var activeID: String?
     private var cleanedUp = false
@@ -29,8 +29,10 @@ final class MenuActivity {
 
     func sync(studio: Studio) {
         guard #available(macOS 27.3, *) else { return }
-        let phase = studio.phase, enabled = studio.menuActivity, status = studio.status
-        guard lastPhase != phase || lastEnabled != enabled || lastStatus != status else { return }
+        let phase = studio.phase, enabled = studio.usesLiveActivity, status = studio.status
+        let session = studio.session
+        guard lastSession != session || lastPhase != phase || lastEnabled != enabled || lastStatus != status else { return }
+        lastSession = session
         lastPhase = phase
         lastEnabled = enabled
         lastStatus = status
@@ -46,31 +48,40 @@ final class MenuActivity {
             let content = ActivityContent(state: DictationAttributes.ContentState(status: status, recording: phase == .listening),
                                           staleDate: nil)
             if enabled && [.preparing, .listening, .finishing].contains(phase) {
-                if let activity {
+                guard studio.busy, studio.session == session, studio.usesLiveActivity, studio.activityNotice.isEmpty else { return }
+                if let activity, activity.attributes.sessionID == session.uuidString {
                     await activity.update(content)
                 } else {
+                    stateMonitor?.cancel()
+                    if let activity { await activity.end(nil, dismissalPolicy: .immediate) }
                     do {
                         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-                            studio.activityNotice = "Live Activities are disabled in macOS. Status appears beside the waveform."
-                            studio.nativeActivityVisible = false
+                            studio.activityNotice = "Live Activities are disabled in macOS. Using the floating bar for this recording."
                             return
                         }
-                        let activity = try Live.request(attributes: .init(started: .now), content: content, pushType: nil)
+                        let activity = try Live.request(attributes: .init(sessionID: session.uuidString, started: .now), content: content, pushType: nil)
                         activeID = activity.id
-                        studio.nativeActivityVisible = true
+                        stateMonitor = Task {
+                            for await state in activity.activityStateUpdates {
+                                guard !Task.isCancelled, studio.busy, studio.session == session else { return }
+                                if state == .dismissed || state == .ended {
+                                    studio.activityNotice = "The Live Activity closed. Using the floating bar for this recording."
+                                    return
+                                }
+                            }
+                        }
                         studio.activityNotice = ""
                     } catch {
-                        studio.nativeActivityVisible = false
-                        studio.activityNotice = "macOS couldn’t start a Live Activity. Status appears beside the waveform."
+                        studio.activityNotice = "macOS couldn’t start a Live Activity. Using the floating bar for this recording."
                     }
                 }
             } else {
+                stateMonitor?.cancel()
                 if let activity {
                     let brieflyShowResult = enabled && [.done, .recover, .problem].contains(phase)
                     await activity.end(content, dismissalPolicy: brieflyShowResult ? .after(.now.addingTimeInterval(4)) : .immediate)
                 }
                 activeID = nil
-                studio.nativeActivityVisible = false
                 if !enabled { studio.activityNotice = "" }
             }
         }

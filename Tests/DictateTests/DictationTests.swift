@@ -56,6 +56,26 @@ private func grammarAndLanguage() {
     precondition(englishParts.text == "Good morning. How are you?")
 }
 
+@MainActor private func recordingIndicatorSelection() {
+    let previous = UserDefaults.standard.object(forKey: "menuActivity")
+    defer { UserDefaults.standard.set(previous, forKey: "menuActivity") }
+    let studio = Studio()
+    studio.usesLiveActivity = false
+    precondition(!studio.showsFloatingBar)
+    studio.phase = .listening
+    precondition(studio.showsFloatingBar)
+    studio.usesLiveActivity = true
+    precondition(Studio().usesLiveActivity == MenuActivity.supported)
+    for phase: Phase in [.preparing, .listening, .finishing, .done, .recover, .problem] {
+        studio.phase = phase
+        precondition(studio.showsFloatingBar == !MenuActivity.supported)
+    }
+    studio.activityNotice = "Live Activity unavailable"
+    precondition(studio.showsFloatingBar)
+    studio.close()
+    precondition(!studio.showsFloatingBar)
+}
+
 @MainActor private func stableIndicatorSize() {
     let model = Studio()
     let expected = RecordingBar.size
@@ -128,6 +148,7 @@ private func grammarAndLanguage() {
         studio.cancel()
         precondition(studio.phase == .idle)
         precondition(Cleanup.basic("why does she have the file", locale: english) == "Why does she have the file?")
+        recordingIndicatorSelection()
         stableIndicatorSize()
         print("All dictation regression checks passed.")
         if CommandLine.arguments.contains("--proofread") {

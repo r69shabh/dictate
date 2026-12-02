@@ -16,7 +16,7 @@ enum Page: String, CaseIterable, Identifiable {
 
     var searchTerms: String {
         switch self {
-        case .settings: "microphone input audio keyboard shortcuts hands-free paste clipboard writing style grammar proofread insertion permissions access live activities notifications dynamic island menu bar"
+        case .settings: "microphone input audio keyboard shortcuts hands-free paste clipboard writing style grammar proofread insertion permissions access live activities notifications dynamic island menu bar recording indicator floating bar"
         case .language: "recognizer offline model download spoken language locale"
         case .dictionary: "vocabulary preferred spelling spoken forms names words"
         case .transcript: "last result copy clear practice original transcription"
@@ -51,8 +51,6 @@ final class Studio {
     var clean: Bool { didSet { defaults.set(clean, forKey: "clean") } }
     var vocabulary: [VocabularyWord] { didSet { defaults.set(try? JSONEncoder().encode(vocabulary), forKey: "vocabulary") } }
     @ObservationIgnored var showResult: (() -> Void)?
-    @ObservationIgnored var presentBar: (() -> Void)?
-    @ObservationIgnored var hideBar: (() -> Void)?
     @ObservationIgnored private var proofreader: LanguageModelSession?
     @ObservationIgnored private var recording: Recording?
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -60,12 +58,14 @@ final class Studio {
     @ObservationIgnored private var modelTask: Task<Void, Never>?
     @ObservationIgnored private var dismissTask: Task<Void, Never>?
     private let defaults = UserDefaults.standard
-    private var session = UUID()
+    private(set) var session = UUID()
     private var insertionTarget: InsertionTarget?
     var accessHelp = ""
     private(set) var hasTypingAccess = false
-    var menuActivity: Bool { didSet { defaults.set(menuActivity, forKey: "menuActivity") } }
-    var nativeActivityVisible = false
+    var usesLiveActivity: Bool { didSet { defaults.set(usesLiveActivity, forKey: "menuActivity") } }
+    var showsFloatingBar: Bool {
+        phase != .idle && (!usesLiveActivity || !MenuActivity.supported || !activityNotice.isEmpty)
+    }
     var activityNotice = ""
     private var startingClipboardCount: Int?
     private var destination: Destination = .external
@@ -73,7 +73,7 @@ final class Studio {
 
     init() {
         let d = UserDefaults.standard
-        menuActivity = d.bool(forKey: "menuActivity")
+        usesLiveActivity = MenuActivity.supported && d.bool(forKey: "menuActivity")
         localeID = d.string(forKey: "locale") ?? Locale.current.identifier(.bcp47)
         choice = EngineChoice(rawValue: d.string(forKey: "recognizer") ?? "") ?? .dictation
         shortcut = Shortcut(rawValue: d.string(forKey: "shortcut") ?? "") ?? .space
@@ -169,7 +169,7 @@ final class Studio {
         message = ""
         copied = false
         phase = .preparing
-        presentBar?()
+        activityNotice = ""
         Shortcuts.shared.allowCancel(true)
         let recording = Recording()
         self.recording = recording
@@ -287,7 +287,6 @@ final class Studio {
         guard !busy else { return }
         dismissTask?.cancel()
         phase = .idle
-        hideBar?()
     }
 
     func dismiss(after seconds: Double) {
