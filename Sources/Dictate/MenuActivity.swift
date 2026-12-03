@@ -50,7 +50,7 @@ final class MenuActivity {
         var state = DictationAttributes.ContentState(status: status, recording: phase == .listening)
         state.levels = levels
         state.listeningSince = listeningSince
-        state.finished = phase == .done
+        state.finished = phase == .done || (phase == .recover && studio.copied)
         state.needsAttention = phase == .recover || phase == .problem
         if phase == .done || phase == .recover, !studio.last.isEmpty {
             // ActivityKit limits the encoded state size. One grapheme can be many bytes.

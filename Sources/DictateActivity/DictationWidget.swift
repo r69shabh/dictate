@@ -10,16 +10,15 @@ private struct Waveform: View {
     var compact = false
 
     var body: some View {
-        let count = compact ? 15 : 21
-        let activeCount = compact ? count : 15
-        HStack(spacing: compact ? 1.25 : 2.5) {
+        let count = compact ? 15 : 29
+        HStack(spacing: compact ? 1.25 : 4) {
             ForEach(0..<count, id: \.self) { index in
                 let samples = state.levels
-                let measured = state.recording && index < activeCount && !samples.isEmpty
-                let sample = measured ? CGFloat(samples[index * (samples.count - 1) / (activeCount - 1)]) / 31 : 0
+                let measured = state.recording && !samples.isEmpty
+                let sample = measured ? CGFloat(samples[index * (samples.count - 1) / (count - 1)]) / 31 : 0
                 let radius: CGFloat = compact ? 1.7 : 3
                 Capsule()
-                    .fill(state.recording ? (index < activeCount ? recordingRed : Color(white: 0.38)) : .white)
+                    .fill(state.recording ? recordingRed : .white)
                     .frame(width: radius, height: radius + sqrt(min(1, sample)) * (compact ? 9 : 19))
             }
         }.accessibilityHidden(true)
@@ -37,7 +36,7 @@ struct DictationWidget: Widget {
                 action(context)
             }
             .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 54)
+            .frame(minWidth: 350, maxWidth: .infinity, minHeight: 54)
             .activityBackgroundTint(panelColor)
             .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in

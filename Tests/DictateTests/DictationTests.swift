@@ -150,6 +150,28 @@ private func grammarAndLanguage() {
         partial.close()
     }
 
+    @MainActor private static func copyWhenStopping() {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let studio = Studio()
+        let final = "नमस्ते from Dictate."
+        studio.last = final
+        let stopCount = board.changeCount
+        studio.deliver(final, destination: .external, to: board, startingCount: nil, copySince: stopCount)
+        precondition(studio.phase == .recover && studio.status == "Copied")
+        precondition(board.string(forType: .string) == final)
+        studio.close()
+
+        let practice = Studio()
+        practice.last = final
+        let practiceStopCount = board.changeCount
+        precondition(TranscriptPaste.write("Copied after Stop", to: board))
+        practice.deliver(final, destination: .practice, to: board, startingCount: nil, copySince: practiceStopCount)
+        precondition(practice.phase == .done && !practice.copied)
+        precondition(board.string(forType: .string) == "Copied after Stop")
+        practice.close()
+    }
+
     @MainActor static func main() async {
         replacementOfProvisionalSpeech()
         replacesOnlyCompleteDictionaryTerms()
@@ -159,6 +181,7 @@ private func grammarAndLanguage() {
         grammarAndLanguage()
         let english = Locale(identifier: "en-US")
         tryPasteInEditor()
+        copyWhenStopping()
         await completedRecordingActions()
         precondition(InsertionTarget.spaced("Next.", before: ".", after: nil, locale: english) == " Next.")
         precondition(InsertionTarget.spaced("word", before: " ", after: ",", locale: english) == "word")
@@ -193,7 +216,7 @@ private func grammarAndLanguage() {
         recordingIndicatorSelection()
         stableIndicatorSize()
         let settings = SettingsWindow(studio: Studio())
-        precondition(settings.window?.level == .floating && settings.window?.hidesOnDeactivate == false)
+        precondition(settings.window?.level == .normal && settings.window?.hidesOnDeactivate == false)
         let interrupted = Studio()
         interrupted.phase = .listening
         interrupted.interrupted()

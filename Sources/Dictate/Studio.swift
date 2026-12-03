@@ -38,7 +38,8 @@ final class Studio {
     var dictionarySpelling = ""
     var dictionarySpoken = ""
     var message = ""
-    var meter = Array(repeating: 0.0, count: 12)
+    private static let meterSampleCount = 24
+    var meter = Array(repeating: 0.0, count: meterSampleCount)
     var showOriginal = false { didSet { copied = false } }
     var lastFinished: Date?
     var shortcutWorks = true
@@ -97,7 +98,7 @@ final class Studio {
         case .listening: "Listening"
         case .finishing: "Finishing"
         case .done: copied ? "Copied" : (destination == .practice ? "Practice complete" : "Inserted")
-        case .recover: "Ready to copy"
+        case .recover: copied ? "Copied" : "Ready to copy"
         case .problem: "Dictation paused"
         }
     }
@@ -170,7 +171,7 @@ final class Studio {
         lastEditorPID = insertionTarget?.pid
         startingClipboardCount = destination == .external ? NSPasteboard.general.changeCount : nil
         preview = ""
-        meter = Array(repeating: 0, count: 12)
+        meter = Array(repeating: 0, count: Self.meterSampleCount)
         message = ""
         copied = false
         phase = .preparing
@@ -238,9 +239,11 @@ final class Studio {
     func stop() {
         if phase == .preparing { cancel(); return }
         guard phase == .listening, let recording else { return }
+        let board = NSPasteboard.general
+        let copySince = usesLiveActivity ? board.changeCount : nil
         recording.stopCapture()
         phase = .finishing
-        meter = Array(repeating: 0, count: 12)
+        meter = Array(repeating: 0, count: Self.meterSampleCount)
         let token = session
         watchdog = Task {
             try? await Task.sleep(for: .seconds(8))
@@ -264,7 +267,8 @@ final class Studio {
                 lastFinished = .now
                 last = final
                 Shortcuts.shared.allowCancel(false)
-                deliver(final, destination: destination, to: .general, startingCount: startingClipboardCount)
+                deliver(final, destination: destination, to: board, startingCount: startingClipboardCount,
+                        copySince: copySince)
                 self.recording = nil
                 insertionTarget = nil
                 startingClipboardCount = nil
@@ -272,17 +276,27 @@ final class Studio {
         }
     }
 
-    func deliver(_ final: String, destination: Destination, to board: NSPasteboard, startingCount: Int?) {
+    func deliver(_ final: String, destination: Destination, to board: NSPasteboard, startingCount: Int?,
+                 copySince: Int? = nil) {
         resultSession = session
+        var inserted = false
+        var stagedPasteCount: Int?
         if destination == .external {
-            guard insertionTarget?.insert(final, locale: Locale(identifier: localeID), board: board, startingCount: startingCount) == true else {
-                phase = .recover
-                message = "Dictate couldn’t confirm insertion. Check that the same text field is focused and that Dictate has typing access in Settings."
-                dismiss(after: Self.resultDisplaySeconds)
-                return
+            if let result = insertionTarget?.insert(final, locale: Locale(identifier: localeID), board: board,
+                                                     startingCount: copySince ?? startingCount) {
+                inserted = result.inserted
+                stagedPasteCount = result.pasteboardChangeCount
             }
         }
-        phase = .done
+        if let copySince {
+            copied = TranscriptPaste.write(final, to: board, ifUnchangedSince: stagedPasteCount ?? copySince)
+        }
+        if destination == .practice || inserted {
+            phase = .done
+        } else {
+            phase = .recover
+            message = "Dictate couldn’t confirm insertion. Check that the same text field is focused and that Dictate has typing access in Settings."
+        }
         dismiss(after: Self.resultDisplaySeconds)
     }
 
@@ -316,7 +330,7 @@ final class Studio {
         recording = nil
         insertionTarget = nil
         startingClipboardCount = nil
-        meter = Array(repeating: 0, count: 12)
+        meter = Array(repeating: 0, count: Self.meterSampleCount)
         Shortcuts.shared.allowCancel(false)
     }
 

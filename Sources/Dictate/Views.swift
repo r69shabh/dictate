@@ -61,7 +61,7 @@ struct GeneralSettings: View {
                 if !MenuActivity.supported {
                     Text("Live Activities require macOS 27.3 or later and a build with the Dictate widget.")
                 } else if studio.usesLiveActivity {
-                    Text(studio.activityNotice.isEmpty ? "Expand the Live Activity in the menu bar or Dynamic Island to stop recording." : studio.activityNotice)
+                    Text(studio.activityNotice.isEmpty ? "Stop from the Live Activity to copy the finished transcript." : studio.activityNotice)
                 } else {
                     Text("A floating bar with a Stop button appears at the bottom of your screen.")
                 }
@@ -231,7 +231,9 @@ struct RecordingBar: View {
                 Text(studio.phase == .preparing ? "Preparing" : "Finishing")
             case .recover:
                 Text(studio.last).lineLimit(1).truncationMode(.tail)
-                Button { studio.copyLast() } label: { Image(systemName: "doc.on.doc") }.accessibilityLabel("Copy text")
+                Button { studio.copyLast() } label: {
+                    Image(systemName: studio.copied ? "checkmark" : "doc.on.doc")
+                }.accessibilityLabel(studio.copied ? "Copied" : "Copy text")
                 Button { studio.close() } label: { Image(systemName: "xmark.circle.fill") }.help("Dismiss")
             case .problem:
                 Button { studio.showResult?(); studio.close() } label: {

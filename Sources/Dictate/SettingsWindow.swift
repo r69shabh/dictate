@@ -161,9 +161,6 @@ final class SettingsWindow: NSWindowController, NSToolbarDelegate {
         window.setContentSize(NSSize(width: 760, height: 600))
         window.contentMinSize = NSSize(width: 610, height: 430)
         window.isReleasedWhenClosed = false
-        // Keep open settings visible while editors and the menu bar take focus.
-        window.level = .floating
-        window.hidesOnDeactivate = false
         split.splitView.setPosition(224, ofDividerAt: 0)
         window.center()
         window.setFrameAutosaveName("DictateSettingsSidebar")

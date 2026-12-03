@@ -66,25 +66,28 @@ struct InsertionTarget {
         return text
     }
 
-    func insert(_ raw: String, locale: Locale, board: NSPasteboard, startingCount: Int?) -> Bool {
-        guard !raw.isEmpty, matches(Self.capture()) else { return false }
+    func insert(_ raw: String, locale: Locale, board: NSPasteboard, startingCount: Int?)
+        -> (inserted: Bool, pasteboardChangeCount: Int?) {
+        guard !raw.isEmpty, matches(Self.capture()) else { return (false, nil) }
         let text = Self.spaced(raw, before: neighbor(at: range.location - 1),
                                after: neighbor(at: range.location + range.length), locale: locale)
         var writable = DarwinBoolean(false)
         if AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &writable) == .success,
            writable.boolValue, matches(Self.capture()) {
             let result = AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString)
-            if result == .success { return true }
+            if result == .success { return (true, nil) }
             // A timed-out edit may have succeeded. Never retry it into the document.
-            if result == .cannotComplete { return false }
+            if result == .cannotComplete { return (false, nil) }
         }
 
         // Some editors only support Paste through their Edit menu. Ask that
         // specific process to perform its enabled Paste action.
         guard let paste = pasteMenuItem(), matches(Self.capture()),
-              TranscriptPaste.write(text, to: board, ifUnchangedSince: startingCount),
-              matches(Self.capture()) else { return false }
-        return AXUIElementPerformAction(paste, kAXPressAction as CFString) == .success
+              TranscriptPaste.write(text, to: board, ifUnchangedSince: startingCount) else { return (false, nil) }
+        let stagedCount = board.changeCount
+        guard matches(Self.capture()), board.changeCount == stagedCount else { return (false, stagedCount) }
+        let inserted = AXUIElementPerformAction(paste, kAXPressAction as CFString) == .success
+        return (inserted, stagedCount)
     }
 
     private func pasteMenuItem() -> AXUIElement? {
