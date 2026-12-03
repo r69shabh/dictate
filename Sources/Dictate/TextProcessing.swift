@@ -221,7 +221,12 @@ enum Cleanup {
         let result = await withTaskGroup(of: Result.self) { group in
             group.addTask {
                 do {
-                    let response = try await session.respond(to: original, options: .init(samplingMode: .greedy))
+                    #if DICTATE_MACOS_27_3_SDK
+                    let options = GenerationOptions(samplingMode: .greedy)
+                    #else
+                    let options = GenerationOptions(sampling: .greedy)
+                    #endif
+                    let response = try await session.respond(to: original, options: options)
                     let text = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
                     if accepts(text, original: original, words: vocabulary, locale: locale) {
                         return Result(text: text, source: "Apple Intelligence")
