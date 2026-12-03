@@ -14,6 +14,7 @@ struct InsertionTarget {
     private let range: NSRange?
     private let selectedText: String?
     private let window: AXUIElement
+    private let prefersNativePaste: Bool
 
     static func capture(in app: NSRunningApplication? = NSWorkspace.shared.frontmostApplication) -> Self? {
         // macOS can authorize individual editors. The AX calls below check the
@@ -23,14 +24,26 @@ struct InsertionTarget {
         let terminals = ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "org.alacritty"]
         guard !terminals.contains(app.bundleIdentifier ?? "") else { return nil }
         let root = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(root, 0.15)
-        guard let focused = accessibilityElement(attribute(root, kAXFocusedUIElementAttribute)),
-              let element = textField(for: focused),
+        AXUIElementSetMessagingTimeout(root, 0.30)
+        let appFocus = accessibilityElement(attribute(root, kAXFocusedUIElementAttribute))
+        let field = appFocus.flatMap(textField(for:)) ?? systemTextField(in: app.processIdentifier)
+        guard let element = field,
               let window = accessibilityElement(attribute(root, kAXFocusedWindowAttribute))
                   ?? accessibilityElement(attribute(element, kAXWindowAttribute)) else { return nil }
         let range = selection(in: element)
         let text = range == nil ? attribute(element, kAXSelectedTextAttribute) as? String : nil
-        return Self(pid: app.processIdentifier, element: element, range: range, selectedText: text, window: window)
+        let webComposer = ["com.openai.chat", "com.openai.codex"].contains(app.bundleIdentifier ?? "") || isInWebArea(element)
+        return Self(pid: app.processIdentifier, element: element, range: range, selectedText: text,
+                    window: window, prefersNativePaste: webComposer)
+    }
+
+    private static func systemTextField(in pid: pid_t) -> AXUIElement? {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.30)
+        guard let focused = accessibilityElement(attribute(system, kAXFocusedUIElementAttribute)) else { return nil }
+        var focusedPID: pid_t = 0
+        guard AXUIElementGetPid(focused, &focusedPID) == .success, focusedPID == pid else { return nil }
+        return textField(for: focused)
     }
 
     private static func textField(for focused: AXUIElement) -> AXUIElement? {
@@ -38,8 +51,28 @@ struct InsertionTarget {
         if isTextField(focused) { return focused }
         // Web editors can expose the caret inside a child of the editable field.
         guard let ancestor = accessibilityElement(attribute(focused, "AXEditableAncestor")),
-              isTextField(ancestor) else { return nil }
+              isTextField(ancestor) || isEditableWebGroup(ancestor) else {
+            return isEditableWebGroup(focused) ? focused : nil
+        }
         return ancestor
+    }
+
+    private static func isEditableWebGroup(_ element: AXUIElement) -> Bool {
+        guard let role = attribute(element, kAXRoleAttribute) as? String,
+              ["AXGroup", "AXGenericElement"].contains(role),
+              (attribute(element, kAXSubroleAttribute) as? String) != "AXSecureTextField",
+              (attribute(element, kAXEnabledAttribute) as? Bool) != false else { return false }
+        return (attribute(element, "AXEditable") as? Bool) == true
+    }
+
+    private static func isInWebArea(_ element: AXUIElement) -> Bool {
+        var current = element
+        for _ in 0..<14 {
+            if attribute(current, kAXRoleAttribute) as? String == "AXWebArea" { return true }
+            guard let parent = accessibilityElement(attribute(current, kAXParentAttribute)) else { return false }
+            current = parent
+        }
+        return false
     }
 
     private static func isTextField(_ element: AXUIElement) -> Bool {
@@ -100,6 +133,10 @@ struct InsertionTarget {
             Self.spaced(raw, before: neighbor(at: $0.location - 1),
                         after: neighbor(at: NSMaxRange($0)), locale: locale)
         } ?? raw
+        // Use the editor's normal paste and input events for web composers.
+        if prefersNativePaste, let result = paste(text, to: board, startingCount: startingCount) {
+            return result
+        }
         var writable = DarwinBoolean(false)
         if AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &writable) == .success,
            writable.boolValue, matches(Self.capture()) {
@@ -109,12 +146,16 @@ struct InsertionTarget {
             if result == .cannotComplete { return (false, nil) }
         }
 
-        // Some editors only support Paste through their Edit menu. Ask that
-        // specific process to perform its enabled Paste action.
+        return prefersNativePaste ? (false, nil) : (paste(text, to: board, startingCount: startingCount) ?? (false, nil))
+    }
+
+    private func paste(_ text: String, to board: NSPasteboard, startingCount: Int?)
+        -> (inserted: Bool, pasteboardChangeCount: Int?)? {
         guard let paste = pasteMenuItem(), matches(Self.capture()),
-              TranscriptPaste.write(text, to: board, ifUnchangedSince: startingCount) else { return (false, nil) }
+              TranscriptPaste.write(text, to: board, ifUnchangedSince: startingCount) else { return nil }
         let stagedCount = board.changeCount
-        guard matches(Self.capture()), board.changeCount == stagedCount else { return (false, stagedCount) }
+        guard (attribute(paste, kAXEnabledAttribute) as? Bool) != false,
+              matches(Self.capture()), board.changeCount == stagedCount else { return (false, stagedCount) }
         let inserted = AXUIElementPerformAction(paste, kAXPressAction as CFString) == .success
         return (inserted, stagedCount)
     }
@@ -127,13 +168,19 @@ struct InsertionTarget {
         for heading in headings {
             guard let menu = (attribute(heading, kAXChildrenAttribute) as? [AXUIElement])?.first,
                   let items = attribute(menu, kAXChildrenAttribute) as? [AXUIElement] else { continue }
-            if let paste = items.first(where: {
-                (attribute($0, kAXMenuItemCmdCharAttribute) as? String)?.lowercased() == "v" &&
-                (attribute($0, kAXMenuItemCmdModifiersAttribute) as? NSNumber)?.intValue == 0 &&
-                (attribute($0, kAXEnabledAttribute) as? Bool) == true
+            if let paste = items.first(where: { item in
+                let key = (attribute(item, kAXMenuItemCmdCharAttribute) as? String)?.lowercased()
+                let modifiers = (attribute(item, kAXMenuItemCmdModifiersAttribute) as? NSNumber)?.intValue
+                return Self.isPasteMenuItem(key: key, modifiers: modifiers,
+                                           title: attribute(item, kAXTitleAttribute) as? String)
             }) { return paste }
         }
         return nil
+    }
+
+    static func isPasteMenuItem(key: String?, modifiers: Int?, title: String?) -> Bool {
+        if key == "v" { return modifiers == nil || modifiers == 0 }
+        return (key == nil || key == "") && title == "Paste"
     }
 }
 

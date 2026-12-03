@@ -28,17 +28,18 @@ final class MenuActivity {
     private var listeningSince: Date?
     private var announcedSession: UUID?
     private var meterUpdatePending = false
+    private var waitingForVisibility = false
 
     @available(macOS 27.3, *)
     private nonisolated static func activity(withID id: String?) -> sending Activity<DictationAttributes>? {
         Activity<DictationAttributes>.activities.first { $0.id == id }
     }
 
-    func sync(studio: Studio) {
+    func sync(studio: Studio, refresh: Bool = false) {
         guard #available(macOS 27.3, *) else { return }
         let phase = studio.phase, enabled = studio.usesLiveActivity, status = studio.status
         let session = studio.session
-        let changed = lastSession != session || lastPhase != phase || lastEnabled != enabled || lastStatus != status
+        let changed = refresh || lastSession != session || lastPhase != phase || lastEnabled != enabled || lastStatus != status
         let now = ContinuousClock.now
         let samples = enabled && phase == .listening ? studio.meter : []
         if !changed {
@@ -80,7 +81,10 @@ final class MenuActivity {
             let activity = Self.activity(withID: activeID)
             let content = ActivityContent(state: state, staleDate: nil)
             if enabled && [.preparing, .listening, .finishing].contains(phase) {
-                guard studio.phase == phase, studio.session == session, studio.usesLiveActivity, studio.activityNotice.isEmpty else { return }
+                guard studio.phase == phase, studio.session == session, studio.usesLiveActivity else { return }
+                // Retry once when capture starts, after an earlier preparation request.
+                let canRetry = changed && phase == .listening && waitingForVisibility
+                guard studio.activityNotice.isEmpty || canRetry else { return }
                 if let activity, activity.attributes.sessionID == session.uuidString {
                     if phase == .listening && announcedSession != session {
                         announcedSession = session
@@ -93,11 +97,12 @@ final class MenuActivity {
                     if let activity { await activity.end(nil, dismissalPolicy: .immediate) }
                     do {
                         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-                            studio.activityNotice = "Live Activities are disabled in macOS. Using the floating bar for this recording."
+                            studio.activityNotice = "Live Activities are disabled in macOS. Use the dictation shortcut to stop."
                             return
                         }
                         let activity = try Live.request(attributes: .init(sessionID: session.uuidString, started: .now), content: content, pushType: nil)
                         activeID = activity.id
+                        waitingForVisibility = false
                         if phase == .listening && announcedSession != session {
                             announcedSession = session
                             await activity.update(content, alertConfiguration: .init(title: "Dictate", body: "Listening", sound: .default))
@@ -107,15 +112,19 @@ final class MenuActivity {
                                 guard !Task.isCancelled, studio.phase != .idle,
                                       studio.session == session || studio.resultSession == session else { return }
                                 if state == .dismissed || state == .ended {
-                                    studio.activityNotice = "The Live Activity closed. Using the floating bar for this recording."
+                                    studio.activityNotice = "The Live Activity closed. Use the dictation shortcut to stop."
                                     return
                                 }
                             }
                         }
                         studio.activityNotice = ""
+                    } catch ActivityAuthorizationError.visibility {
+                        waitingForVisibility = true
+                        studio.activityNotice = "macOS needs Dictate in front to start the Live Activity. The dictation shortcut still stops recording."
                     } catch {
+                        waitingForVisibility = false
                         logger.error("ActivityKit request failed: \(String(describing: error), privacy: .public)")
-                        studio.activityNotice = "macOS couldn’t start a Live Activity. Using the floating bar for this recording."
+                        studio.activityNotice = "macOS couldn’t start the Live Activity. Use the dictation shortcut to stop."
                     }
                 }
             } else if enabled && [.done, .recover, .problem].contains(phase) {
@@ -124,11 +133,12 @@ final class MenuActivity {
                 guard studio.phase == phase, studio.session == session else { return }
                 if let activity {
                     await activity.update(content)
-                } else if studio.activityNotice.isEmpty {
-                    studio.activityNotice = "The Live Activity is unavailable. Showing the result in the floating bar."
+                } else {
+                    studio.activityNotice = "The Live Activity is unavailable. See the result in Transcript."
                 }
             } else {
                 stateMonitor?.cancel()
+                waitingForVisibility = false
                 if let activity {
                     await activity.end(nil, dismissalPolicy: .immediate)
                 }
@@ -136,6 +146,12 @@ final class MenuActivity {
                 if !enabled { studio.activityNotice = "" }
             }
         }
+    }
+
+    func becameActive(studio: Studio) {
+        guard waitingForVisibility, studio.usesLiveActivity, studio.phase == .listening else { return }
+        studio.activityNotice = ""
+        sync(studio: studio, refresh: true)
     }
 
     func finish() async {
@@ -147,6 +163,7 @@ final class MenuActivity {
     }
     #else
     func sync(studio: Studio) {}
+    func becameActive(studio: Studio) {}
     func finish() async {}
     #endif
 }

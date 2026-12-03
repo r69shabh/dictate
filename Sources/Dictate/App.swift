@@ -72,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         studio.refreshTypingAccess()
+        menuActivity.becameActive(studio: studio)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -115,6 +116,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        if studio.usesLiveActivity, !studio.activityNotice.isEmpty, studio.phase == .listening {
+            menu.addItem(withTitle: "Stop Dictation", action: #selector(stopDictation), keyEquivalent: "").target = self
+            menu.addItem(.separator())
+        }
         menu.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Dictate", action: #selector(quit), keyEquivalent: "q").target = self
@@ -142,6 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func stopDictation() { studio.stop() }
     @objc private func settings() { showWindow(.settings) }
 
     private func showWindow(_ page: Page) {

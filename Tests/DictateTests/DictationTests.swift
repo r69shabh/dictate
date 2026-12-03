@@ -76,10 +76,10 @@ private func grammarAndLanguage() {
     precondition(Studio().usesLiveActivity == MenuActivity.supported)
     for phase: Phase in [.preparing, .listening, .finishing, .done, .recover, .problem] {
         studio.phase = phase
-        precondition(studio.showsFloatingBar == !MenuActivity.supported)
+        precondition(!studio.showsFloatingBar)
     }
     studio.activityNotice = "Live Activity unavailable"
-    precondition(studio.showsFloatingBar)
+    precondition(!studio.showsFloatingBar)
     studio.close()
     precondition(!studio.showsFloatingBar)
 }
@@ -181,6 +181,9 @@ private func grammarAndLanguage() {
         grammarAndLanguage()
         let english = Locale(identifier: "en-US")
         tryPasteInEditor()
+        precondition(InsertionTarget.isPasteMenuItem(key: "v", modifiers: nil, title: "Coller"))
+        precondition(InsertionTarget.isPasteMenuItem(key: nil, modifiers: nil, title: "Paste"))
+        precondition(!InsertionTarget.isPasteMenuItem(key: "v", modifiers: 1, title: "Paste and Match Style"))
         copyWhenStopping()
         await completedRecordingActions()
         precondition(InsertionTarget.spaced("Next.", before: ".", after: nil, locale: english) == " Next.")

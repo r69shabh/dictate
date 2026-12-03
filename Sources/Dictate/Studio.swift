@@ -71,7 +71,7 @@ final class Studio {
     private(set) var hasTypingAccess = false
     var usesLiveActivity: Bool { didSet { defaults.set(usesLiveActivity, forKey: "menuActivity") } }
     var showsFloatingBar: Bool {
-        phase != .idle && (!usesLiveActivity || !MenuActivity.supported || !activityNotice.isEmpty)
+        phase != .idle && !usesLiveActivity
     }
     var activityNotice = ""
     private var startingClipboardCount: Int?
