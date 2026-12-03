@@ -235,16 +235,8 @@ struct RecordingBar: View {
             switch studio.phase {
             case .listening:
                 Circle().fill(.red).frame(width: 7, height: 7).accessibilityHidden(true)
-                Canvas { context, size in
-                    let step = size.width / CGFloat(max(1, studio.meter.count))
-                    for (index, sample) in studio.meter.enumerated() {
-                        let height = reduceMotion ? 5.0 : 3 + 17 * sample
-                        let width = min(2.5, step * 0.6)
-                        let rect = CGRect(x: (CGFloat(index) + 0.5) * step - width / 2,
-                                          y: (size.height - height) / 2, width: width, height: height)
-                        context.fill(Path(roundedRect: rect, cornerRadius: width / 2), with: .foreground)
-                    }
-                }.frame(maxWidth: .infinity).frame(height: 21).clipped().accessibilityHidden(true)
+                RecordingWaveform(samples: studio.meter, reduceMotion: reduceMotion)
+                    .frame(maxWidth: .infinity).frame(height: 22)
                 Divider().frame(height: 16)
                 Button { studio.stop() } label: {
                     Label("Stop", systemImage: "stop.fill")
@@ -283,5 +275,33 @@ struct RecordingBar: View {
             .frame(width: Self.size.width, height: Self.size.height)
             .glassEffect(.regular, in: .capsule)
             .accessibilityElement(children: .contain).accessibilityLabel(studio.status).help(studio.status)
+    }
+}
+
+struct RecordingWaveform: View {
+    let samples: [Double]
+    let reduceMotion: Bool
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Group {
+            if reduceMotion {
+                Image(systemName: "waveform").font(.system(size: 17, weight: .medium))
+            } else {
+                HStack(spacing: 0) {
+                    ForEach(samples.indices, id: \.self) { index in
+                        Capsule()
+                            .frame(width: 2.5, height: 3 + 18 * samples[index])
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+        .foregroundStyle(colorScheme == .dark
+                         ? Color(red: 1, green: 0.36, blue: 0.35)
+                         : Color(red: 0.76, green: 0.16, blue: 0.20))
+        .clipped()
+        .accessibilityHidden(true)
     }
 }

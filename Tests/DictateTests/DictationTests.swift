@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import SwiftUI
 import FoundationModels
 
@@ -69,6 +70,30 @@ private func grammarAndLanguage() {
     precondition(englishParts.text == "Good morning. How are you?")
     englishParts.set(start: 0, end: 1, text: "Old guess")
     precondition(englishParts.text == "Good morning. How are you?")
+}
+
+private func metersQuietSpeechOnEitherChannel() {
+    for type in [AVAudioCommonFormat.pcmFormatFloat32, .pcmFormatInt16] {
+        for interleaved in [false, true] {
+            let format = AVAudioFormat(commonFormat: type, sampleRate: 48000, channels: 2, interleaved: interleaved)!
+            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 128)!
+            buffer.frameLength = 128
+            func sample(_ amplitude: Float) -> Double {
+                for channel in 0..<2 {
+                    for frame in 0..<Int(buffer.frameLength) {
+                        let value = channel == 1 ? amplitude : 0
+                        let i = frame * buffer.stride
+                        buffer.floatChannelData?[channel][i] = value
+                        buffer.int16ChannelData?[channel][i] = Int16(value * 32767)
+                    }
+                }
+                return microphoneLevel(buffer)
+            }
+            precondition(sample(0) == 0)
+            let quiet = sample(0.01)
+            precondition(quiet > 0.2 && quiet < sample(0.1) && sample(1) == 1)
+        }
+    }
 }
 
 @MainActor private func recordingIndicatorSelection() {
@@ -222,6 +247,7 @@ private func grammarAndLanguage() {
         studio.cancel()
         precondition(studio.phase == .idle)
         precondition(Cleanup.basic("why does she have the file", locale: english) == "Why does she have the file?")
+        metersQuietSpeechOnEitherChannel()
         recordingIndicatorSelection()
         stableIndicatorSize()
         let settings = SettingsWindow(studio: Studio())

@@ -202,16 +202,23 @@ enum Cleanup {
                     """)
     }
 
+    static func fallback(_ original: String, locale: Locale, words: [VocabularyWord], reason: String) -> Result {
+        let formatted = basic(original, locale: locale)
+        let safe = formatted == original || accepts(formatted, original: original, words: words, locale: locale)
+        return Result(text: safe ? formatted : original, source: "Basic formatting · " + reason)
+    }
+
     static func run(_ original: String, locale: Locale, words vocabulary: [VocabularyWord],
                     prepared: LanguageModelSession? = nil) async -> Result {
-        let formatted = basic(original, locale: locale)
-        let fallback = accepts(formatted, original: original, words: vocabulary, locale: locale) ? formatted : original
+        func basicResult(_ reason: String) -> Result {
+            fallback(original, locale: locale, words: vocabulary, reason: reason)
+        }
         let model = SystemLanguageModel.default
-        guard model.isAvailable else { return Result(text: fallback, source: "Basic formatting · Model unavailable") }
-        guard model.supportsLocale(locale) else { return Result(text: fallback, source: "Basic formatting · Language unsupported") }
-        guard original.count <= 3200 else { return Result(text: fallback, source: "Basic formatting · Long transcript") }
+        guard model.isAvailable else { return basicResult("Model unavailable") }
+        guard model.supportsLocale(locale) else { return basicResult("Language unsupported") }
+        guard original.count <= 3200 else { return basicResult("Long transcript") }
         let session = prepared ?? makeSession()
-        return await withTaskGroup(of: Result.self) { group in
+        let result = await withTaskGroup(of: Result.self) { group in
             group.addTask {
                 do {
                     let response = try await session.respond(to: original, options: .init(samplingMode: .greedy))
@@ -219,18 +226,92 @@ enum Cleanup {
                     if accepts(text, original: original, words: vocabulary, locale: locale) {
                         return Result(text: text, source: "Apple Intelligence")
                     }
-                    return Result(text: fallback, source: "Basic formatting · Model edit rejected")
+                    return Result(text: "", source: "Model edit rejected")
                 } catch {
-                    return Result(text: fallback, source: "Basic formatting · Model request failed")
+                    return Result(text: "", source: "Model request failed")
                 }
             }
             group.addTask {
                 try? await Task.sleep(for: .seconds(10))
-                return Result(text: fallback, source: "Basic formatting · Model timed out")
+                return Result(text: "", source: "Model timed out")
             }
             let result = await group.next()!
             group.cancelAll()
             return result
         }
+        return result.text.isEmpty ? basicResult(result.source) : result
+    }
+}
+
+/// One recording owns one draft. Only the recognizer's final text can authorize delivery.
+@MainActor
+final class DraftProofreader {
+    let locale: Locale
+    let vocabulary: [VocabularyWord]
+    private var prepared: LanguageModelSession?
+    private var delay: Task<Void, Never>?
+    private var work: Task<Void, Never>?
+    private var reply: (stream: AsyncStream<Cleanup.Result>, continuation: AsyncStream<Cleanup.Result>.Continuation)?
+    private var draft = ""
+
+    init(locale: Locale, vocabulary: [VocabularyWord]) {
+        self.locale = locale
+        self.vocabulary = vocabulary
+        prepared = Cleanup.makeSession()
+        prepared?.prewarm()
+    }
+
+    func preview(_ text: String) {
+        guard text != draft else { return }
+        cancel()
+        draft = text
+        guard !text.isEmpty else { return }
+        delay = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
+            self?.begin(text)
+        }
+    }
+
+    func begin(_ text: String) {
+        delay?.cancel()
+        delay = nil
+        guard !text.isEmpty else { return }
+        if draft == text, work != nil { return }
+        work?.cancel()
+        reply?.continuation.finish()
+        let channel = AsyncStream<Cleanup.Result>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        reply = channel
+        draft = text
+        let session = prepared
+        prepared = nil
+        work = Task { [locale, vocabulary] in
+            let result = await Cleanup.run(text, locale: locale, words: vocabulary, prepared: session)
+            if !Task.isCancelled { channel.continuation.yield(result) }
+            channel.continuation.finish()
+        }
+    }
+
+    func finish(_ text: String) async -> Cleanup.Result {
+        begin(text)
+        guard !text.isEmpty, let reply else { return .init(text: text, source: "As dictated") }
+        // Returning from Stop must not depend on a model service acknowledging cancellation.
+        let deadline = Task {
+            do { try await Task.sleep(for: .milliseconds(1400)) } catch { return }
+            reply.continuation.finish()
+        }
+        defer { deadline.cancel() }
+        for await result in reply.stream { return result }
+        work?.cancel()
+        return Cleanup.fallback(text, locale: locale, words: vocabulary, reason: "Proofreading time limit")
+    }
+
+    func cancel() {
+        delay?.cancel()
+        work?.cancel()
+        delay = nil
+        work = nil
+        reply?.continuation.finish()
+        reply = nil
+        draft = ""
     }
 }

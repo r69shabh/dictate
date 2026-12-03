@@ -1,41 +1,41 @@
-<img src="Resources/Dictate.png" alt="Dictate microphone icon" width="86">
+<p align="center"><img src="Resources/Dictate.png" alt="" width="88"></p>
 
 # Dictate for Mac
 
-Dictate types from the menu bar using Apple's on-device speech models. The local build targets Apple silicon on macOS 26 or later.
+Press **Control–Option–Space**, speak, then press it again. Dictate proofreads your words on your Mac and inserts them at the cursor in your editor, browser, or chat app.
 
-Launch `dist/Dictate.app`. Right-click the menu-bar waveform to open Settings. In **Speech & Language**, select your language and download its speech model if needed. macOS asks for microphone access on first use. For automatic insertion, open **Dictation → Insert at cursor → Set Up Typing…**. On macOS 27.3 this opens **System & App Protection Override**. Select Dictate and choose **Control Your Entire Mac and All Apps** if you want typing across apps. If you prefer to approve individual apps, macOS supports that too. Earlier versions manage Dictate under **Accessibility**. Return to Dictate and check for **Allowed**. You can dictate immediately when macOS reports the grant. If Settings already shows full access and Dictate still asks for it, choose **Restart Dictate…** to recheck from a fresh process.
+**[Download the Mac preview](https://github.com/r69shabh/dictate/releases/tag/v0.1.0-beta.1)** · [All releases](https://github.com/r69shabh/dictate/releases) · [Buy me a coffee](https://buymeacoffee.com/r69shabh)
 
-Place the cursor in an editable field. Press **Control–Option–Space** once. With **Floating Bar** selected, clicking the menu-bar waveform also starts dictation. With **Live Activity** selected, the menu-bar waveform opens Settings. Speak, then click **Stop** in the recording controls or press the shortcut again. Dictate inserts the result into the editable field that has focus when the transcript is ready. Web editors receive a normal Paste action. “Paste sent” means the editor accepted Paste but did not expose the text field for Dictate to read back. If typing access is needed or the editor rejects insertion, the transcript is available to copy. After insertion or copying, the recording indicator closes immediately. An undelivered transcript remains available to copy. Escape cancels. The Transcript pane shows the latest result and an Original/Final switch when proofreading changes the wording.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/recording-dark.png">
+  <img src="docs/images/recording-light.png" width="302" alt="Dictate’s recording pill with a live microphone waveform and Stop button">
+</picture>
 
-**Proofread** uses the on-device Apple Foundation Model for supported languages and shows the proofreading source in Transcript, including the reason when it falls back to basic formatting. **As Dictated** uses the recognizer's punctuation and personal vocabulary. Each recording uses one selected recognition locale. Audio and the latest transcript are held in memory. The native Paste fallback places its text on the clipboard. With **Floating Bar** selected, **Dictate Here** keeps practice results inside the app until you choose Copy.
+## Install
 
-Choose **Dictation → Recording indicator → Floating Bar** or **Live Activity**. The bottom pill uses native Liquid Glass and follows the system’s light or dark appearance. Errors without a transcript clear from the bar after eight seconds and remain available in Transcript. On supported Macs the Live Activity shows a red microphone waveform in the menu bar or Dynamic Island. Dictate requests expansion when recording starts. Click the compact activity to reopen the elapsed timer and Stop control at any time during recording. In Live Activity mode, Dictate copies the transcript as soon as it is ready after Stop. The Live Activity ends immediately after the transcript is inserted or copied. If macOS can’t start the Live Activity in the background, keep using the dictation shortcut to stop. Opening Dictate while recording retries the Live Activity. The latest result is available in Transcript.
+1. Download the Apple silicon DMG from Releases. Open it and drag **Dictate** into **Applications**.
+2. Open Dictate. In **Speech & Language**, choose your language and download the speech model if prompted. Allow microphone access when macOS asks.
+3. Open **Dictation → Insert at cursor → Set Up Typing** and approve Dictate in System Settings. On macOS 27.3 this opens **System & App Protection Override**. Earlier releases use **Accessibility**. Return to Dictate to see the current permission status.
 
-## Development
+The first preview is locally signed and unnotarized. Gatekeeper may block the downloaded app. You can also [build from source](CONTRIBUTING.md#build-and-test).
 
-Build with `./scripts/build-mac.sh` using Swift 6 and the macOS 27 SDK, or open `Dictate.xcodeproj` in Xcode with the macOS 27.3 SDK or newer to build the app and its embedded widget extension. The script signs both the app and widget with the same identity on every build. It defaults to a local code-signing certificate named `Dictate Development`. Set `VOICEFLOW_SIGN_IDENTITY` to the same Apple Development or Developer ID Application identity for subsequent builds if you use one instead. For Xcode builds select the same identity for both targets. The signed app lives in `dist/Dictate.app`. Migrating from an older ad-hoc build can require one fresh permission grant. For an ad-hoc compile check, use `./scripts/build-mac.sh --preview`, which writes to `.build/preview`. Public distribution also requires notarization.
+## Dictate
 
-Run `./scripts/test-mac.sh` for regression checks. Pass `--proofread` to exercise the local model on synthetic English sentences. The test reports whether Apple Intelligence or basic formatting supplied each result.
+| What you want to do | How |
+| --- | --- |
+| Type into another app | Focus its text field. Press **⌃⌥Space** to record and again to finish, or click **Stop**. |
+| Cancel a recording | Press **Escape**. |
+| Choose how recording appears | Select **Floating Bar** or **Live Activity** under **Dictation → Recording indicator**. The indicator closes after insertion or copying. |
+| Correct grammar and punctuation | Choose **Proofread**. Use **As Dictated** for the recognizer’s own wording and punctuation. |
+| Keep a name or technical term spelled correctly | Add its spelling and optional spoken form in **Dictionary**. |
+| Recover a result | Open **Transcript** from Settings to compare the original and final text or copy it again. Right-click the menu-bar waveform to open Settings. |
 
-To run the browser insertion regression, build the developer-only check with the macOS 27.3 SDK and launch it through Launch Services. The check opens a temporary Chrome profile, places a synthetic phrase on the clipboard, and verifies the exact DOM text and an input event in both a textarea and a contenteditable composer. Pass the path to a standalone Electron.app after `--check-browser-insertion` to test Electron instead.
+## Requirements and privacy
 
-```sh
-xcodebuild -project Dictate.xcodeproj -target Dictate -configuration Debug \
-  CONFIGURATION_BUILD_DIR="$PWD/.build/browser-check-product" \
-  'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DICTATE_MACOS_27_3_SDK DICTATE_BROWSER_CHECK' build
-open -n -W --stdout "$PWD/.build/browser-check.out" --stderr "$PWD/.build/browser-check.err" \
-  "$PWD/.build/browser-check-product/Dictate.app" --args --check-browser-insertion
-cat .build/browser-check.out .build/browser-check.err
-```
+- **Apple silicon, macOS 26 or later.** Live Activity recording controls require macOS 27.3 or later and the embedded widget.
+- **On-device models.** Speech recognition requires an installed model for the selected language. Proofreading uses Apple Intelligence when available for that language. Dictate starts proofreading during pauses and checks the final transcript before insertion. If the model takes too long, Dictate uses basic formatting and shows the reason in Transcript.
+- **Local processing.** Dictate keeps audio and the latest transcript in memory. Cross-app Paste and Live Activity copying write text to the system clipboard. Copied text can outlive the app.
 
-To compare recognizers, prepare a UTF-8 TSV with an audio file path and a human reference transcript per line, separated by one tab. Paths are relative to the manifest. Run:
+## Contribute
 
-```sh
-dist/Dictate.app/Contents/MacOS/Dictate --benchmark samples.tsv en-US
-dist/Dictate.app/Contents/MacOS/Dictate --benchmark hindi.tsv hi-IN Dictation --install
-```
-
-The benchmark prints per-clip edit counts, processing time and normalized word error rate. Model installation is explicit. Representative speaker recordings and cross-editor insertion trials are needed for a release accuracy assessment.
-
-The layered app icon lives in `Resources/AppIcon.icon`. Xcode compiles the artwork for macOS appearance modes. Command Line Tools builds use the checked-in compiled catalog. After changing the artwork, run the icon workflow and refresh `Resources/CompiledIcon` from its artifact.
+[Build instructions, tests, and release packaging](CONTRIBUTING.md) · [Report a bug](https://github.com/r69shabh/dictate/issues/new?template=bug.yml) · [MIT license](LICENSE)

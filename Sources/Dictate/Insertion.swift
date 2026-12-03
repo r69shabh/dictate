@@ -35,7 +35,12 @@ struct InsertionTarget {
     static func resolve(in app: NSRunningApplication?) async -> Self? {
         guard let app, app.activationPolicy == .regular,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
-        if let target = capture(in: app), !target.usesWindowResponder { return target }
+        if let target = capture(in: app) {
+            if !target.usesWindowResponder { return target }
+            if let paste = target.pasteMenuItem(), attribute(paste, kAXEnabledAttribute) as? Bool == true {
+                return target
+            }
+        }
         // Electron creates its accessibility tree lazily. Ask for it only when
         // normal focus lookup fails, then allow the editor to publish its caret.
         if hostsWebEditor(app) {

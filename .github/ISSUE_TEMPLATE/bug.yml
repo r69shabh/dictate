@@ -1,0 +1,22 @@
+name: Bug report
+description: Report a problem with recording, transcription, insertion, or the app.
+body:
+  - type: input
+    id: versions
+    attributes:
+      label: Dictate version and macOS version
+      placeholder: e.g. 0.1.0 (11), macOS 27.3
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: What happened?
+      description: Include the steps, what you expected, and what happened instead. For insertion issues, name the app and kind of text field.
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Dictation settings
+      description: Include your language, recognizer, writing style, and recording indicator. If you share sample speech, use an invented example.

@@ -1,4 +1,5 @@
 import AVFoundation
+import Accelerate
 import AudioToolbox
 import CoreAudio
 import Speech
@@ -99,6 +100,33 @@ enum Recognizer {
     }
 }
 
+/// Map the input's speech range (-60…-10 dBFS) to the height of the meter.
+func microphoneLevel(_ buffer: AVAudioPCMBuffer) -> Double {
+    let count = Int(buffer.frameLength)
+    guard count > 0 else { return 0 }
+    var rms: Float = 0
+    for channel in 0..<Int(buffer.format.channelCount) {
+        var level: Float = 0
+        if let floats = buffer.floatChannelData {
+            vDSP_rmsqv(floats[channel], buffer.stride, &level, vDSP_Length(count))
+        } else {
+            let shorts = buffer.int16ChannelData
+            let ints = buffer.int32ChannelData
+            guard shorts != nil || ints != nil else { return 0 }
+            var sum: Float = 0
+            for frame in 0..<count {
+                let i = frame * buffer.stride
+                let value = shorts.map { Float($0[channel][i]) / 32768 } ?? Float(ints![channel][i]) / 2147483648
+                sum += value * value
+            }
+            level = sqrt(sum / Float(count))
+        }
+        rms = max(rms, level)
+    }
+    guard rms > 0 else { return 0 }
+    return min(1, max(0, (20 * log10(Double(rms)) + 60) / 50))
+}
+
 // AVAudioEngine invokes this object only on the serial input-tap callback.
 // The output buffer is newly allocated and belongs to the analyzer after yield.
 private final class AudioTap: @unchecked Sendable {
@@ -117,11 +145,7 @@ private final class AudioTap: @unchecked Sendable {
 
     func receive(_ buffer: AVAudioPCMBuffer) {
         guard buffer.frameLength > 0 else { return }
-        if let samples = buffer.floatChannelData?[0] {
-            var sum: Float = 0
-            for index in 0..<Int(buffer.frameLength) { sum += samples[index] * samples[index] }
-            onLevel(min(1, Double(sqrt(sum / Float(buffer.frameLength))) * 8))
-        }
+        onLevel(microphoneLevel(buffer))
         let format = converter.outputFormat
         let capacity = ceil(Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate) + 32
         guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: UInt32(capacity)) else { onError(); return }

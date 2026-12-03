@@ -56,7 +56,7 @@ final class Studio {
     var clean: Bool { didSet { defaults.set(clean, forKey: "clean") } }
     var vocabulary: [VocabularyWord] { didSet { defaults.set(try? JSONEncoder().encode(vocabulary), forKey: "vocabulary") } }
     @ObservationIgnored var showResult: (() -> Void)?
-    @ObservationIgnored private var proofreader: LanguageModelSession?
+    @ObservationIgnored private var proofreader: DraftProofreader?
     @ObservationIgnored private var recording: Recording?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var watchdog: Task<Void, Never>?
@@ -201,7 +201,13 @@ final class Studio {
                 guard granted else { throw FlowError("Allow microphone access in System Settings → Privacy & Security → Microphone.") }
                 try Task.checkCancellation()
                 try await recording.start(recognizer: recognizer, vocabulary: vocabulary.map(\.spelling), deviceUID: microphone,
-                    preview: { [weak self] value in if self?.session == token { self?.preview = value } },
+                    preview: { [weak self] value in
+                        guard let self, self.session == token else { return }
+                        self.preview = value
+                        if self.phase == .listening, let proofreader = self.proofreader {
+                            proofreader.preview(VocabularyWord.apply(proofreader.vocabulary, to: value))
+                        }
+                    },
                     level: { [weak self] value in
                         guard let self, self.session == token, self.phase == .listening else { return }
                         self.meter.removeFirst()
@@ -212,8 +218,7 @@ final class Studio {
                 guard session == token else { return }
                 phase = .listening
                 if clean && cleanupAvailable {
-                    proofreader = Cleanup.makeSession()
-                    proofreader?.prewarm()
+                    proofreader = DraftProofreader(locale: Locale(identifier: localeID), vocabulary: vocabulary)
                 }
             } catch { if session == token { fail(error.localizedDescription) } }
         }
@@ -247,6 +252,9 @@ final class Studio {
         let stopClipboardCount = board.changeCount
         let copySince = usesLiveActivity ? stopClipboardCount : nil
         recording.stopCapture()
+        if let proofreader, clean {
+            proofreader.begin(VocabularyWord.apply(proofreader.vocabulary, to: preview))
+        }
         phase = .finishing
         meter = Array(repeating: 0, count: Self.meterSampleCount)
         let token = session
@@ -261,7 +269,20 @@ final class Studio {
                 guard !raw.isEmpty else { throw FlowError("No speech detected. Check your microphone and try again.") }
                 watchdog?.cancel()
                 let text = VocabularyWord.apply(vocabulary, to: raw)
-                let result = clean ? await Cleanup.run(text, locale: Locale(identifier: localeID), words: vocabulary, prepared: proofreader) : Cleanup.Result(text: text, source: "As dictated")
+                let locale = Locale(identifier: localeID)
+                let result: Cleanup.Result
+                if !clean {
+                    result = .init(text: text, source: "As dictated")
+                } else if let proofreader, proofreader.locale == locale, proofreader.vocabulary == vocabulary {
+                    result = await proofreader.finish(text)
+                } else if cleanupAvailable {
+                    proofreader?.cancel()
+                    let fresh = DraftProofreader(locale: locale, vocabulary: vocabulary)
+                    proofreader = fresh
+                    result = await fresh.finish(text)
+                } else {
+                    result = await Cleanup.run(text, locale: locale, words: vocabulary)
+                }
                 let final = result.text
                 guard session == token else { return }
                 if fromActivity { await restoreEditorAfterActivity() }
@@ -360,6 +381,7 @@ final class Studio {
     private func resetSession() {
         session = UUID()
         task?.cancel()
+        proofreader?.cancel()
         proofreader = nil
         watchdog?.cancel()
         recording?.cancel()
