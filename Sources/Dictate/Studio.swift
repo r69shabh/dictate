@@ -316,14 +316,11 @@ final class Studio {
         }
         guard session == token, !Task.isCancelled else { return }
         resultSession = token
-        if let copySince {
-            // A web editor can consume Paste asynchronously. Keep the item it
-            // was offered alive instead of clearing the clipboard a second time.
-            if let stagedPasteCount {
-                copied = board.changeCount == stagedPasteCount
-            } else {
-                copied = TranscriptPaste.write(final, to: board, ifUnchangedSince: copySince)
-            }
+        // The browser may still be consuming this item after it accepts Paste.
+        if let stagedPasteCount {
+            copied = board.changeCount == stagedPasteCount
+        } else if let copySince {
+            copied = TranscriptPaste.write(final, to: board, ifUnchangedSince: copySince)
         }
         insertionOutcome = outcome
         if destination == .practice || outcome != .failed {
@@ -335,7 +332,8 @@ final class Studio {
                 ? "Allow typing access to insert into the selected app."
                 : "Dictate couldn’t confirm a paste. Focus an editable field when dictation finishes."
         }
-        dismiss(after: Self.resultDisplaySeconds)
+        if copied || outcome != .failed { close() }
+        else { dismiss(after: Self.resultDisplaySeconds) }
     }
 
     func cancel() {
@@ -390,8 +388,7 @@ final class Studio {
         guard !value.isEmpty else { return }
         copied = TranscriptPaste.write(value, to: board)
         if copied && (phase == .recover || phase == .done) {
-            phase = .done
-            dismiss(after: Self.resultDisplaySeconds)
+            close()
         }
     }
 

@@ -228,7 +228,6 @@ struct TranscriptView: View {
 struct RecordingBar: View {
     @Bindable var studio: Studio
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var opaque
     static let size = CGSize(width: 240, height: 46)
 
     var body: some View {
@@ -282,12 +281,7 @@ struct RecordingBar: View {
             }
         }.padding(.horizontal, 12).buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(.primary)
             .frame(width: Self.size.width, height: Self.size.height)
-            .foregroundStyle(.white)
-            .background {
-                if opaque { Capsule().fill(Color(white: 0.13)) }
-                else { Capsule().fill(.clear).glassEffect(.regular.tint(.black.opacity(0.65)), in: .capsule) }
-            }
-            .environment(\.colorScheme, .dark)
+            .glassEffect(.regular, in: .capsule)
             .accessibilityElement(children: .contain).accessibilityLabel(studio.status).help(studio.status)
     }
 }

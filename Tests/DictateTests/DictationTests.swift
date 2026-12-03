@@ -52,6 +52,13 @@ private func grammarAndLanguage() {
     precondition(!Cleanup.accepts("I really mean it.", original: "I really really mean it", words: []))
     precondition(!Cleanup.accepts("She will send it.", original: "She might send it.", words: []))
     precondition(Cleanup.basic("je suis ici", locale: Locale(identifier: "fr-FR")) == "je suis ici")
+    precondition(Cleanup.accepts("I went to the office yesterday. My manager asked me to send the report. Can you check it?",
+                                 original: "i went to office yesterday and my manager ask me to send report can you check it", words: []))
+    precondition(Cleanup.accepts("It doesn’t work in the browser. The Notes app works fine.",
+                                 original: "it don't work in the browser but the notes app work fine", words: []))
+    precondition(!Cleanup.accepts("I went to the office today.", original: "i went to office yesterday", words: []))
+    precondition(!Cleanup.accepts("We have a few options.", original: "we have few options", words: []))
+    precondition(Cleanup.accepts("Send it.", original: "send it um", words: []))
     var japanese = TranscriptSegments(locale: Locale(identifier: "ja-JP"))
     japanese.set(start: 0, end: 1, final: true, text: "今日")
     japanese.set(start: 1, end: 2, text: "は晴れです。")
@@ -132,9 +139,8 @@ private func grammarAndLanguage() {
         studio.handleRecordingLink(RecordingLink.copy(UUID()), pasteboard: board)
         precondition(board.string(forType: .string) == nil && !studio.copied)
         studio.handleRecordingLink(link, pasteboard: board)
-        precondition(board.string(forType: .string) == studio.last && studio.status == "Copied")
-        try? await Task.sleep(for: .seconds(5))
-        precondition(studio.phase == .done && studio.copied)
+        precondition(board.string(forType: .string) == studio.last && studio.copied && studio.phase == .idle)
+        precondition(!studio.showsFloatingBar && studio.last == "An editable result.")
         studio.close()
         let writes = board.changeCount
         studio.handleRecordingLink(link, pasteboard: board)
@@ -146,7 +152,7 @@ private func grammarAndLanguage() {
         partial.interrupted()
         precondition(partial.resultSession == interruptedID)
         partial.handleRecordingLink(RecordingLink.copy(interruptedID), pasteboard: board)
-        precondition(board.string(forType: .string) == "Partial result" && partial.status == "Copied")
+        precondition(board.string(forType: .string) == "Partial result" && partial.phase == .idle && partial.copied)
         partial.close()
     }
 
@@ -158,7 +164,7 @@ private func grammarAndLanguage() {
         studio.last = final
         let stopCount = board.changeCount
         await studio.deliver(final, destination: .external, to: board, startingCount: nil, copySince: stopCount)
-        precondition(studio.phase == .recover && studio.status == "Copied")
+        precondition(studio.phase == .idle && studio.copied)
         precondition(board.string(forType: .string) == final)
         studio.close()
 
@@ -244,6 +250,13 @@ private func grammarAndLanguage() {
             let result = await Cleanup.run(input, locale: Locale(identifier: "en-US"), words: [])
             print("On-device proofreading available: " + String(SystemLanguageModel.default.isAvailable))
             print("Proofread sample (" + result.source + "): " + result.text)
+            for source in ["i went to office yesterday and my manager ask me to send report can you check it",
+                           "it don't work in the browser but the notes app work fine",
+                           "she didn't went to the meeting yesterday can you send her the notes",
+                           "there is three things we need to fix the first one is the search bar"] {
+                let correction = await Cleanup.run(source, locale: english, words: [])
+                print("Grammar (\(correction.source)): \(correction.text)")
+            }
             let protected = "I might not send Priya $2.50 on Friday."
             let unchanged = await Cleanup.run(protected, locale: Locale(identifier: "en-US"), words: [])
             precondition(unchanged.text.lowercased().contains("might not") && unchanged.text.contains("$2.50") && unchanged.text.contains("Priya") && unchanged.text.contains("Friday"))

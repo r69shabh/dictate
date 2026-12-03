@@ -82,10 +82,15 @@ enum BrowserInsertionCheck {
             guard front?.processIdentifier == browser.processIdentifier,
                   let target = await InsertionTarget.resolve(in: browser), target.pid == browser.processIdentifier,
                   hasWindowTitle(token + "-" + stage, in: app) else { throw FlowError("No focused field in test window: " + stage) }
-            let result = await target.insert(phrase, locale: .init(identifier: "en-US"), board: .general,
-                                             startingCount: NSPasteboard.general.changeCount)
-            guard result.outcome != .failed else { throw FlowError("Paste failed for " + stage) }
-            print("Delivered to " + stage + " via " + String(describing: result.outcome))
+            let studio = Studio()
+            studio.phase = .finishing
+            studio.last = phrase
+            await studio.deliver(phrase, destination: .external, to: .general,
+                                 startingCount: NSPasteboard.general.changeCount, target: target, bundleID: browserID)
+            guard studio.phase == .idle, !studio.showsFloatingBar, studio.last == phrase else {
+                throw FlowError("Recording indicator stayed open after delivery to " + stage)
+            }
+            print("Indicator dismissed after delivery to " + stage)
         }
     }
 
