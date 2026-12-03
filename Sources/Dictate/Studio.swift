@@ -60,11 +60,14 @@ final class Studio {
     @ObservationIgnored private var watchdog: Task<Void, Never>?
     @ObservationIgnored private var modelTask: Task<Void, Never>?
     @ObservationIgnored private var dismissTask: Task<Void, Never>?
+    @ObservationIgnored private var typingAccessTask: Task<Void, Never>?
     private let defaults = UserDefaults.standard
     private(set) var session = UUID()
     private var lastEditorPID: pid_t?
     private var insertionTarget: InsertionTarget?
-    var accessHelp = ""
+    private var insertionBundleID: String?
+    private(set) var askedForTypingAccess = false
+    private(set) var insertionNeedsTypingAccess = false
     private(set) var hasTypingAccess = false
     var usesLiveActivity: Bool { didSet { defaults.set(usesLiveActivity, forKey: "menuActivity") } }
     var showsFloatingBar: Bool {
@@ -167,7 +170,10 @@ final class Studio {
         resultSession = nil
         let token = session
         self.destination = destination
-        insertionTarget = destination == .external ? InsertionTarget.capture() : nil
+        let editor = destination == .external ? NSWorkspace.shared.frontmostApplication : nil
+        insertionTarget = InsertionTarget.capture(in: editor)
+        insertionBundleID = editor?.bundleIdentifier
+        insertionNeedsTypingAccess = false
         lastEditorPID = insertionTarget?.pid
         startingClipboardCount = destination == .external ? NSPasteboard.general.changeCount : nil
         preview = ""
@@ -226,17 +232,10 @@ final class Studio {
             return
         }
         guard phase == .listening, RecordingLink.stops(session, url: url) else { return }
-        // Opening the widget link can activate this menu-bar app. Give the original
-        // editor back focus only if the user was still working in it.
-        if NSApp.isActive, let target = insertionTarget, lastEditorPID == target.pid,
-           let editor = NSRunningApplication(processIdentifier: target.pid) {
-            NSApp.yieldActivation(to: editor)
-            editor.activate()
-        }
-        stop()
+        stop(fromActivity: true)
     }
 
-    func stop() {
+    func stop(fromActivity: Bool = false) {
         if phase == .preparing { cancel(); return }
         guard phase == .listening, let recording else { return }
         let board = NSPasteboard.general
@@ -259,6 +258,8 @@ final class Studio {
                 let result = clean ? await Cleanup.run(text, locale: Locale(identifier: localeID), words: vocabulary, prepared: proofreader) : Cleanup.Result(text: text, source: "As dictated")
                 let final = result.text
                 guard session == token else { return }
+                if fromActivity { await restoreEditorAfterActivity() }
+                guard session == token else { return }
                 watchdog?.cancel()
                 proofreader = nil
                 original = raw
@@ -271,8 +272,23 @@ final class Studio {
                         copySince: copySince)
                 self.recording = nil
                 insertionTarget = nil
+                insertionBundleID = nil
                 startingClipboardCount = nil
             } catch { if session == token { fail(error.localizedDescription) } }
+        }
+    }
+
+    private func restoreEditorAfterActivity() async {
+        // A widget link can activate Dictate after its URL is delivered.
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier,
+              let target = insertionTarget, lastEditorPID == target.pid,
+              let editor = NSRunningApplication(processIdentifier: target.pid) else { return }
+        NSApp.yieldActivation(to: editor)
+        guard editor.activate() else { return }
+        let deadline = ContinuousClock.now.advanced(by: .milliseconds(350))
+        while lastEditorPID == target.pid, NSWorkspace.shared.frontmostApplication?.processIdentifier != target.pid,
+              !Task.isCancelled, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(25))
         }
     }
 
@@ -295,7 +311,10 @@ final class Studio {
             phase = .done
         } else {
             phase = .recover
-            message = "Dictate couldn’t confirm insertion. Check that the same text field is focused and that Dictate has typing access in Settings."
+            insertionNeedsTypingAccess = insertionBundleID.map { !Self.typingAccess(for: $0) } ?? false
+            message = insertionNeedsTypingAccess
+                ? "Allow typing access to insert into the selected app."
+                : "Dictate couldn’t insert here. Keep the same editable field focused until dictation finishes."
         }
         dismiss(after: Self.resultDisplaySeconds)
     }
@@ -329,6 +348,7 @@ final class Studio {
         recording?.cancel()
         recording = nil
         insertionTarget = nil
+        insertionBundleID = nil
         startingClipboardCount = nil
         meter = Array(repeating: 0, count: Self.meterSampleCount)
         Shortcuts.shared.allowCancel(false)
@@ -361,24 +381,46 @@ final class Studio {
 
     func clearLast() { original = ""; last = ""; preview = ""; copied = false; if !busy { close() } }
 
-    func refreshTypingAccess(prompt: Bool = false) {
+    private static func typingAccess(for bundleID: String? = nil, prompt: Bool = false) -> Bool {
         var options: [String: Any] = ["AXTrustedCheckOptionPrompt": prompt]
         #if DICTATE_MACOS_27_3_SDK
         if #available(macOS 27.3, *) {
-            options[kAXTrustedCheckOptionTargetBundleIdentifier as String] = kAXTrustedCheckTargetAllApplications
+            options[kAXTrustedCheckOptionTargetBundleIdentifier as String] =
+                bundleID.map { $0 as CFString } ?? kAXTrustedCheckTargetAllApplications
         }
         #endif
-        hasTypingAccess = AXIsProcessTrustedWithOptions(options as CFDictionary)
+        return AXIsProcessTrustedWithOptions(options as CFDictionary)
+    }
+
+    func refreshTypingAccess() {
+        hasTypingAccess = Self.typingAccess()
+        if hasTypingAccess && insertionNeedsTypingAccess {
+            insertionNeedsTypingAccess = false
+            message = ""
+        }
+    }
+
+    func requestTypingAccess() {
+        askedForTypingAccess = true
+        // The macOS request is asynchronous. Let the system own the consent UI.
+        _ = Self.typingAccess(prompt: true)
+        refreshTypingAccess()
+        typingAccessTask?.cancel()
+        guard !hasTypingAccess else { return }
+        typingAccessTask = Task { [weak self] in
+            for _ in 0..<45 {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let self else { return }
+                refreshTypingAccess()
+                if hasTypingAccess { return }
+            }
+        }
     }
 
     func openTypingPermissions() {
-        refreshTypingAccess(prompt: true)
-        guard !hasTypingAccess else { return }
-        accessHelp = ""
-        let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
-        if !NSWorkspace.shared.open(pane) {
-            accessHelp = "Open System Settings → Privacy & Security to manage Dictate’s typing access."
-        }
+        let pane = if #available(macOS 27.3, *) { "com.apple.settings.PrivacySecurity.extension" }
+            else { "com.apple.preference.security?Privacy_Accessibility" }
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:" + pane)!)
     }
 
     func refreshDevices() { devices = AudioDevice.inputs() }

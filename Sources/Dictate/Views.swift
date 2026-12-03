@@ -39,16 +39,24 @@ struct GeneralSettings: View {
                         Label("Allowed", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.secondary)
                     } else {
+                        Button("Allow Typing…") { studio.requestTypingAccess() }
+                    }
+                }
+                if studio.askedForTypingAccess && !studio.hasTypingAccess {
+                    LabeledContent("Manage access manually") {
                         Button("Open System Settings…") { studio.openTypingPermissions() }
                     }
                 }
-                if !studio.accessHelp.isEmpty { Text(studio.accessHelp).foregroundStyle(.secondary) }
             } header: { Text("Insert at cursor") } footer: {
                 if !studio.hasTypingAccess {
-                    if #available(macOS 27.3, *) {
-                        Text("In System & App Protection Override, add Dictate and choose “Control Your Entire Mac and All Apps.” Return here to check access. Reopen Dictate if macOS asks.")
+                    if studio.askedForTypingAccess {
+                        if #available(macOS 27.3, *) {
+                            Text("Approve Dictate in the macOS prompt. If the prompt doesn’t appear, open System & App Protection Override in Privacy & Security and select Dictate.")
+                        } else {
+                            Text("Approve Dictate in the macOS prompt. If the prompt doesn’t appear, turn on Dictate in Privacy & Security → Accessibility.")
+                        }
                     } else {
-                        Text("In Privacy & Security → Accessibility, turn on Dictate. Return here to check access. Reopen Dictate if macOS asks.")
+                        Text("macOS asks you to approve typing access so Dictate can insert text at the cursor in your apps.")
                     }
                 }
             }
@@ -68,10 +76,6 @@ struct GeneralSettings: View {
             }
         }.formStyle(.grouped)
         .onAppear { studio.refreshTypingAccess() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            studio.refreshTypingAccess()
-        }
-
     }
 }
 
@@ -142,7 +146,17 @@ struct TranscriptView: View {
     var body: some View {
         Form {
             if !studio.message.isEmpty {
-                Section { Label(studio.message, systemImage: "exclamationmark.circle").textSelection(.enabled) }
+                Section {
+                    Label(studio.message, systemImage: "exclamationmark.circle").textSelection(.enabled)
+                    if studio.insertionNeedsTypingAccess {
+                        HStack {
+                            Button("Allow Typing…") { studio.requestTypingAccess() }
+                            if studio.askedForTypingAccess {
+                                Button("Open System Settings…") { studio.openTypingPermissions() }
+                            }
+                        }
+                    }
+                }
             }
             Section {
                 if studio.busy {

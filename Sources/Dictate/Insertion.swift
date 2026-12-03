@@ -11,36 +11,63 @@ private func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
 struct InsertionTarget {
     let pid: pid_t
     let element: AXUIElement
-    let range: CFRange
+    private let range: NSRange?
+    private let selectedText: String?
     private let window: AXUIElement
 
-    static func capture() -> Self? {
+    static func capture(in app: NSRunningApplication? = NSWorkspace.shared.frontmostApplication) -> Self? {
         // macOS can authorize individual editors. The AX calls below check the
         // frontmost app's actual permission and return no target if denied.
-        guard let app = NSWorkspace.shared.frontmostApplication,
+        guard let app,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
         let terminals = ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "org.alacritty"]
         guard !terminals.contains(app.bundleIdentifier ?? "") else { return nil }
         let root = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(root, 0.15)
-        guard let focused = attribute(root, kAXFocusedUIElementAttribute), CFGetTypeID(focused) == AXUIElementGetTypeID(),
-              let host = attribute(root, kAXFocusedWindowAttribute), CFGetTypeID(host) == AXUIElementGetTypeID()
-        else { return nil }
-        let element = focused as! AXUIElement
+        guard let focused = accessibilityElement(attribute(root, kAXFocusedUIElementAttribute)),
+              let element = textField(for: focused),
+              let window = accessibilityElement(attribute(root, kAXFocusedWindowAttribute))
+                  ?? accessibilityElement(attribute(element, kAXWindowAttribute)) else { return nil }
+        let range = selection(in: element)
+        let text = range == nil ? attribute(element, kAXSelectedTextAttribute) as? String : nil
+        return Self(pid: app.processIdentifier, element: element, range: range, selectedText: text, window: window)
+    }
+
+    private static func textField(for focused: AXUIElement) -> AXUIElement? {
+        guard (attribute(focused, kAXSubroleAttribute) as? String) != "AXSecureTextField" else { return nil }
+        if isTextField(focused) { return focused }
+        // Web editors can expose the caret inside a child of the editable field.
+        guard let ancestor = accessibilityElement(attribute(focused, "AXEditableAncestor")),
+              isTextField(ancestor) else { return nil }
+        return ancestor
+    }
+
+    private static func isTextField(_ element: AXUIElement) -> Bool {
         let role = attribute(element, kAXRoleAttribute) as? String
-        guard ["AXTextField", "AXTextArea", "AXComboBox"].contains(role ?? ""),
-              (attribute(element, kAXSubroleAttribute) as? String) != "AXSecureTextField",
-              let selected = attribute(element, kAXSelectedTextRangeAttribute), CFGetTypeID(selected) == AXValueGetTypeID()
-        else { return nil }
+        return ["AXTextField", "AXTextArea", "AXComboBox"].contains(role ?? "")
+            && (attribute(element, kAXSubroleAttribute) as? String) != "AXSecureTextField"
+            && (attribute(element, kAXEnabledAttribute) as? Bool) != false
+    }
+
+    private static func accessibilityElement(_ value: CFTypeRef?) -> AXUIElement? {
+        guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
+    }
+
+    private static func selection(in element: AXUIElement) -> NSRange? {
+        guard let value = attribute(element, kAXSelectedTextRangeAttribute), CFGetTypeID(value) == AXValueGetTypeID() else {
+            return nil
+        }
         var range = CFRange()
-        guard AXValueGetValue(selected as! AXValue, .cfRange, &range), range.location >= 0 else { return nil }
-        return Self(pid: app.processIdentifier, element: element, range: range, window: host as! AXUIElement)
+        guard AXValueGetValue(value as! AXValue, .cfRange, &range), range.location >= 0, range.location != NSNotFound,
+              range.length >= 0, range.location <= Int.max - range.length else { return nil }
+        return NSRange(location: range.location, length: range.length)
     }
 
     private func matches(_ other: Self?) -> Bool {
         guard let other else { return false }
         return pid == other.pid && CFEqual(window, other.window) && CFEqual(element, other.element)
-            && range.location == other.range.location && range.length == other.range.length
+            && range == other.range && selectedText == other.selectedText
     }
 
     private func neighbor(at location: Int) -> Character? {
@@ -69,8 +96,10 @@ struct InsertionTarget {
     func insert(_ raw: String, locale: Locale, board: NSPasteboard, startingCount: Int?)
         -> (inserted: Bool, pasteboardChangeCount: Int?) {
         guard !raw.isEmpty, matches(Self.capture()) else { return (false, nil) }
-        let text = Self.spaced(raw, before: neighbor(at: range.location - 1),
-                               after: neighbor(at: range.location + range.length), locale: locale)
+        let text = range.map {
+            Self.spaced(raw, before: neighbor(at: $0.location - 1),
+                        after: neighbor(at: NSMaxRange($0)), locale: locale)
+        } ?? raw
         var writable = DarwinBoolean(false)
         if AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &writable) == .success,
            writable.boolValue, matches(Self.capture()) {

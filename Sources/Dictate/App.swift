@@ -70,6 +70,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for url in urls { studio.handleRecordingLink(url) }
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        studio.refreshTypingAccess()
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Task {
             await menuActivity.finish()
