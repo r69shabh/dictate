@@ -75,6 +75,8 @@ struct DictationWidget: Widget {
                 if let preview = context.state.resultPreview {
                     Text(verbatim: preview).font(.caption).foregroundStyle(Color(white: 0.8))
                         .lineLimit(1).privacySensitive()
+                } else if let problem = context.state.problem {
+                    Text(verbatim: problem).font(.caption).foregroundStyle(Color(white: 0.8)).lineLimit(2)
                 }
             }
         }
@@ -93,6 +95,12 @@ struct DictationWidget: Widget {
                         .frame(width: 40, height: 40)
                 }.accessibilityLabel("Stop recording")
             }
+        } else if context.state.problem != nil, let session = context.state.resultSession {
+            Link(destination: RecordingLink.details(session)) {
+                Image(systemName: "exclamationmark.circle")
+                    .font(.system(size: 20, weight: .medium)).foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+            }.accessibilityLabel("Open error details")
         } else if let session = context.state.resultSession {
             Link(destination: RecordingLink.copy(session)) {
                 Image(systemName: context.state.copied == true ? "checkmark.circle.fill" : "doc.on.doc")
@@ -106,7 +114,8 @@ struct DictationWidget: Widget {
 
     private func glyph(_ state: DictationAttributes.ContentState) -> some View {
         let symbol = state.recording ? "mic.fill" : state.finished ? "checkmark.circle.fill" :
-            state.resultSession != nil ? "doc.on.doc" : state.needsAttention ? "exclamationmark.circle" : "ellipsis"
+            state.problem != nil ? "exclamationmark.circle" : state.resultSession != nil ? "doc.on.doc" :
+            state.needsAttention ? "exclamationmark.circle" : "ellipsis"
         return Image(systemName: symbol)
             .foregroundStyle(state.recording ? Color.orange : .white)
             .accessibilityLabel(state.status)

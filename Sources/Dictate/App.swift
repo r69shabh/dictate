@@ -93,7 +93,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             item.button?.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "Dictate, " + studio.status)
             item.button?.image?.isTemplate = true
-            item.button?.toolTip = studio.busy ? studio.status : "Click to dictate · Right-click for settings"
+            item.button?.toolTip = studio.usesLiveActivity ? "Dictate Settings" :
+                studio.busy ? studio.status : "Click to dictate · Right-click for settings"
         } onChange: { [weak self] in Task { @MainActor in self?.updateIcon() } }
     }
 
@@ -101,6 +102,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true,
            let button = item.button {
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -3), in: button)
+        } else if studio.usesLiveActivity {
+            settings()
         } else {
             studio.toggle(.external)
         }

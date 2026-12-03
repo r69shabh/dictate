@@ -198,6 +198,15 @@ private func grammarAndLanguage() {
         interrupted.phase = .listening
         interrupted.interrupted()
         precondition(interrupted.phase == .problem)
+        let details = Studio()
+        details.phase = .listening
+        details.interrupted()
+        var openedDetails = false
+        details.showResult = { openedDetails = true }
+        details.handleRecordingLink(RecordingLink.details(UUID()))
+        precondition(!openedDetails && details.phase == .problem)
+        details.handleRecordingLink(RecordingLink.details(details.session))
+        precondition(openedDetails && details.phase == .idle && !details.message.isEmpty)
         let deadline = ContinuousClock.now.advanced(by: .seconds(11))
         while interrupted.phase == .problem, ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(100))

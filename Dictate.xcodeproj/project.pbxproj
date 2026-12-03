@@ -457,7 +457,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Resources/ActivityInfo.plist;
 				MACOSX_DEPLOYMENT_TARGET = 27.3;
-				PRODUCT_BUNDLE_IDENTIFIER = local.voiceflow.mac.activity;
+				PRODUCT_BUNDLE_IDENTIFIER = local.voiceflow.mac.liveactivity;
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DICTATE_MACOS_27_3_SDK";
@@ -474,7 +474,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Resources/ActivityInfo.plist;
 				MACOSX_DEPLOYMENT_TARGET = 27.3;
-				PRODUCT_BUNDLE_IDENTIFIER = local.voiceflow.mac.activity;
+				PRODUCT_BUNDLE_IDENTIFIER = local.voiceflow.mac.liveactivity;
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DICTATE_MACOS_27_3_SDK";

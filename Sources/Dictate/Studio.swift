@@ -214,6 +214,11 @@ final class Studio {
     }
 
     func handleRecordingLink(_ url: URL, pasteboard: NSPasteboard = .general) {
+        if phase == .problem, url == RecordingLink.details(session) {
+            showResult?()
+            close()
+            return
+        }
         if let resultSession, url == RecordingLink.copy(resultSession),
            phase == .done || phase == .recover {
             copyLast(to: pasteboard)

@@ -1,6 +1,10 @@
 import Foundation
 
 enum RecordingLink {
+    static func details(_ session: UUID) -> URL {
+        URL(string: "dictate-recorder://details/" + session.uuidString)!
+    }
+
     static func copy(_ session: UUID) -> URL {
         URL(string: "dictate-recorder://copy/" + session.uuidString)!
     }
@@ -27,9 +31,10 @@ struct DictationAttributes: ActivityAttributes {
         var listeningSince: Date?
         var resultPreview: String?
         var resultSession: UUID?
+        var problem: String?
         var copied: Bool?
 
-        enum CodingKeys: String, CodingKey { case status, recording, levels, finished, needsAttention, listeningSince, resultPreview, resultSession, copied }
+        enum CodingKeys: String, CodingKey { case status, recording, levels, finished, needsAttention, listeningSince, resultPreview, resultSession, copied, problem }
 
         init(status: String, recording: Bool) {
             self.status = status
@@ -47,6 +52,7 @@ struct DictationAttributes: ActivityAttributes {
             resultPreview = try values.decodeIfPresent(String.self, forKey: .resultPreview)
             resultSession = try values.decodeIfPresent(UUID.self, forKey: .resultSession)
             copied = try values.decodeIfPresent(Bool.self, forKey: .copied)
+            problem = try values.decodeIfPresent(String.self, forKey: .problem)
         }
     }
     let sessionID: String?

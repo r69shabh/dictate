@@ -1,6 +1,7 @@
 import Foundation
 #if DICTATE_MACOS_27_3_SDK
 import ActivityKit
+import OSLog
 #endif
 
 @MainActor
@@ -13,6 +14,7 @@ final class MenuActivity {
     }
 
     #if DICTATE_MACOS_27_3_SDK
+    private let logger = Logger(subsystem: "local.voiceflow.mac", category: "Live Activity")
     private var stateMonitor: Task<Void, Never>?
     private var lastSession: UUID?
     private var pending: Task<Void, Never>?
@@ -55,6 +57,9 @@ final class MenuActivity {
             state.resultPreview = String(decoding: studio.last.prefix(100).utf8.prefix(512), as: UTF8.self)
             state.resultSession = studio.resultSession
             state.copied = studio.copied
+        } else if phase == .problem {
+            state.problem = studio.message
+            state.resultSession = session
         }
         lastLevels = levels
         lastMeterUpdate = now
@@ -109,6 +114,7 @@ final class MenuActivity {
                         }
                         studio.activityNotice = ""
                     } catch {
+                        logger.error("ActivityKit request failed: \(String(describing: error), privacy: .public)")
                         studio.activityNotice = "macOS couldn’t start a Live Activity. Using the floating bar for this recording."
                     }
                 }
