@@ -55,6 +55,10 @@ final class Shortcuts {
         if !enabled { remove(3) }
     }
 
+    func unregisterAll() {
+        for id in Array(keys.keys) { remove(id) }
+    }
+
     private func register(_ id: UInt32, key: UInt32, modifiers: UInt32) -> Bool {
         var reference: EventHotKeyRef?
         let status = RegisterEventHotKey(key, modifiers, EventHotKeyID(signature: signature, id: id),

@@ -20,6 +20,7 @@
 		818EFD837F2FC260292FB23C /* ActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ACBAE12EBD13424D8168C57 /* ActivityAttributes.swift */; };
 		947ADC7C7FA004ABDDC7874D /* TextProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E7FB966B1A2201F98B871D4 /* TextProcessing.swift */; };
 		AD32D323B16E3DB7201DEC89 /* Benchmark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 463B60D959B2B331FB7806D9 /* Benchmark.swift */; };
+		483D22C1B16E3DB7201DEC89 /* BrowserInsertionCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 875B60D959B2B331FB7806D9 /* BrowserInsertionCheck.swift */; };
 		BB31EE587A0324C89F8F99CF /* Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9183BC994EE501AD9C499B66 /* Views.swift */; };
 		E2C3B3260FC9CFE79725DF8A /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 29BC4B8997B14BF751D34A60 /* Cocoa.framework */; };
 		FA1DAE11887ADD78BCBE54D8 /* Insertion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 358A77EEB1EF04E212DF06DA /* Insertion.swift */; };
@@ -58,6 +59,7 @@
 		358A77EEB1EF04E212DF06DA /* Insertion.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Insertion.swift; sourceTree = "<group>"; };
 		4124D77520E82F4892E92F10 /* Studio.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Studio.swift; sourceTree = "<group>"; };
 		463B60D959B2B331FB7806D9 /* Benchmark.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Benchmark.swift; sourceTree = "<group>"; };
+		875B60D959B2B331FB7806D9 /* BrowserInsertionCheck.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = BrowserInsertionCheck.swift; path = Tests/DictateTests/BrowserInsertionCheck.swift; sourceTree = SOURCE_ROOT; };
 		55CA22F9DA315E236BBD6C0F /* DictateActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DictateActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		5ACBAE12EBD13424D8168C57 /* ActivityAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ActivityAttributes.swift; sourceTree = "<group>"; };
 		75586A2FBCBC14BAFA1BA782 /* SettingsWindow.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SettingsWindow.swift; sourceTree = "<group>"; };
@@ -125,6 +127,7 @@
 			children = (
 				33748D9D116EBF3CB82174FB /* App.swift */,
 				463B60D959B2B331FB7806D9 /* Benchmark.swift */,
+				875B60D959B2B331FB7806D9 /* BrowserInsertionCheck.swift */,
 				358A77EEB1EF04E212DF06DA /* Insertion.swift */,
 				827FCFCC4657B10DA80B7FAF /* Shortcuts.swift */,
 				4124D77520E82F4892E92F10 /* Studio.swift */,
@@ -260,6 +263,7 @@
 			files = (
 				0563D02377D42D2E7DB21A88 /* App.swift in Sources */,
 				AD32D323B16E3DB7201DEC89 /* Benchmark.swift in Sources */,
+				483D22C1B16E3DB7201DEC89 /* BrowserInsertionCheck.swift in Sources */,
 				FA1DAE11887ADD78BCBE54D8 /* Insertion.swift in Sources */,
 				0403D5B5F14C2760E082E410 /* Shortcuts.swift in Sources */,
 				573E5AA60CC724CD8AD61B2C /* Studio.swift in Sources */,
@@ -415,7 +419,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Resources/Dictate.entitlements;
-				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_IDENTITY = "Dictate Development";
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Resources/Info.plist;
@@ -435,7 +439,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Resources/Dictate.entitlements;
-				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_IDENTITY = "Dictate Development";
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Resources/Info.plist;
@@ -453,7 +457,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Resources/Activity.entitlements;
-				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_IDENTITY = "Dictate Development";
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Resources/ActivityInfo.plist;
 				MACOSX_DEPLOYMENT_TARGET = 27.3;
@@ -470,7 +474,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Resources/Activity.entitlements;
-				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_IDENTITY = "Dictate Development";
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Resources/ActivityInfo.plist;
 				MACOSX_DEPLOYMENT_TARGET = 27.3;

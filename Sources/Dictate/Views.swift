@@ -1,5 +1,15 @@
 import SwiftUI
 
+private struct TypingAccessButton: View {
+    let studio: Studio
+
+    var body: some View {
+        Button(studio.askedForTypingAccess ? "Open Typing Settings…" : "Set Up Typing…") {
+            studio.requestTypingAccess()
+        }
+    }
+}
+
 struct GeneralSettings: View {
     @Bindable var studio: Studio
 
@@ -39,25 +49,27 @@ struct GeneralSettings: View {
                         Label("Allowed", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.secondary)
                     } else {
-                        Button("Allow Typing…") { studio.requestTypingAccess() }
+                        if studio.hasLimitedTypingAccess { Text("Selected apps").foregroundStyle(.secondary) }
+                        TypingAccessButton(studio: studio)
                     }
                 }
-                if studio.askedForTypingAccess && !studio.hasTypingAccess {
-                    LabeledContent("Manage access manually") {
-                        Button("Open System Settings…") { studio.openTypingPermissions() }
+                if studio.openedTypingSettings && !studio.hasTypingAccess {
+                    LabeledContent("Already enabled in System Settings?") {
+                        Button("Restart Dictate…") { studio.restartForTypingAccess() }.disabled(studio.busy)
                     }
                 }
+                if !studio.typingSetupError.isEmpty { Text(studio.typingSetupError) }
             } header: { Text("Insert at cursor") } footer: {
-                if !studio.hasTypingAccess {
-                    if studio.askedForTypingAccess {
-                        if #available(macOS 27.3, *) {
-                            Text("Approve Dictate in the macOS prompt. If the prompt doesn’t appear, open System & App Protection Override in Privacy & Security and select Dictate.")
-                        } else {
-                            Text("Approve Dictate in the macOS prompt. If the prompt doesn’t appear, turn on Dictate in Privacy & Security → Accessibility.")
-                        }
+                if studio.hasTypingAccess {
+                    Text("Ready to type into the focused text field.")
+                } else if studio.askedForTypingAccess {
+                    if #available(macOS 27.3, *) {
+                        Text("Select Dictate. To enable typing across apps, choose “Control Your Entire Mac and All Apps.” If Dictate is missing, use + to select it. Return here to check access.")
                     } else {
-                        Text("macOS asks you to approve typing access so Dictate can insert text at the cursor in your apps.")
+                        Text("Turn on Dictate in Accessibility, then return here to check access.")
                     }
+                } else {
+                    Text("Allow Dictate to insert finished dictation into the app where you’re typing.")
                 }
             }
             Section {
@@ -149,12 +161,7 @@ struct TranscriptView: View {
                 Section {
                     Label(studio.message, systemImage: "exclamationmark.circle").textSelection(.enabled)
                     if studio.insertionNeedsTypingAccess {
-                        HStack {
-                            Button("Allow Typing…") { studio.requestTypingAccess() }
-                            if studio.askedForTypingAccess {
-                                Button("Open System Settings…") { studio.openTypingPermissions() }
-                            }
-                        }
+                        TypingAccessButton(studio: studio)
                     }
                 }
             }
@@ -229,16 +236,21 @@ struct RecordingBar: View {
             switch studio.phase {
             case .listening:
                 Circle().fill(.red).frame(width: 7, height: 7).accessibilityHidden(true)
-                HStack(spacing: 2) {
-                    ForEach(studio.meter.indices, id: \.self) { i in
-                        Capsule().fill(.primary).frame(width: 2, height: reduceMotion ? 5 : 3 + 17 * studio.meter[i])
+                Canvas { context, size in
+                    let step = size.width / CGFloat(max(1, studio.meter.count))
+                    for (index, sample) in studio.meter.enumerated() {
+                        let height = reduceMotion ? 5.0 : 3 + 17 * sample
+                        let width = min(2.5, step * 0.6)
+                        let rect = CGRect(x: (CGFloat(index) + 0.5) * step - width / 2,
+                                          y: (size.height - height) / 2, width: width, height: height)
+                        context.fill(Path(roundedRect: rect, cornerRadius: width / 2), with: .foreground)
                     }
-                }.frame(width: 46, height: 21).accessibilityHidden(true)
+                }.frame(maxWidth: .infinity).frame(height: 21).clipped().accessibilityHidden(true)
                 Divider().frame(height: 16)
                 Button { studio.stop() } label: {
                     Label("Stop", systemImage: "stop.fill")
                         .font(.system(size: 12, weight: .semibold))
-                        .frame(minWidth: 46, minHeight: 28).contentShape(Rectangle())
+                        .fixedSize().padding(.horizontal, 3).frame(minHeight: 28).contentShape(Rectangle())
                 }.help("Stop recording and finish dictation")
             case .finishing, .preparing:
                 ProgressView().controlSize(.mini)

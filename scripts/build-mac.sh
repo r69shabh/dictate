@@ -1,7 +1,17 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app="dist/Dictate.app"
+# Keep experimental ad-hoc builds separate from the copy with privacy grants.
+output="$PWD/dist"
+identity="${VOICEFLOW_SIGN_IDENTITY:-Dictate Development}"
+if [[ "${1:-}" == "--preview" ]]; then
+  output="$PWD/.build/preview"
+  identity="-"
+elif [[ "$identity" == "-" ]]; then
+  echo "Use --preview for an ad-hoc build, or set VOICEFLOW_SIGN_IDENTITY to a signing certificate." >&2
+  exit 1
+fi
+app="$output/Dictate.app"
 cache=".build/module-cache"
 if [[ -z "${DEVELOPER_DIR:-}" && "$(xcode-select -p)" == "/Library/Developer/CommandLineTools" ]]; then
   for xcode_app in /Applications/Xcode.app /Applications/Xcode-beta.app; do
@@ -15,11 +25,11 @@ sdk_version=$(xcrun --sdk macosx --show-sdk-version)
 IFS=. read -r sdk_major sdk_minor _ <<< "$sdk_version"
 if (( sdk_major > 27 || (sdk_major == 27 && sdk_minor >= 3) )) && xcrun --find xcodebuild >/dev/null 2>&1; then
   xcodebuild -project Dictate.xcodeproj -target Dictate -configuration Release \
-    CONFIGURATION_BUILD_DIR="$PWD/dist" OBJROOT="$PWD/.build/xcode" \
-    CODE_SIGN_IDENTITY="${VOICEFLOW_SIGN_IDENTITY:--}" build
+    CONFIGURATION_BUILD_DIR="$output" OBJROOT="$PWD/.build/xcode" \
+    CODE_SIGN_IDENTITY="$identity" build
   test -x "$app/Contents/PlugIns/DictateActivity.appex/Contents/MacOS/DictateActivity"
   codesign --verify --deep --strict "$app"
-  echo "$PWD/$app"
+  echo "$app"
   exit 0
 fi
 # A previous Xcode build may have left a widget in this generated bundle.
@@ -36,7 +46,7 @@ if xcrun --find actool >/dev/null 2>&1; then
   ./scripts/compile-icon.sh "$icons"
 fi
 cp "$icons/AppIcon.icns" "$icons/Assets.car" "$app/Contents/Resources/"
-codesign --force --sign "${VOICEFLOW_SIGN_IDENTITY:--}" --options runtime \
+codesign --force --sign "$identity" --options runtime \
   --entitlements Resources/Dictate.entitlements "$app"
 codesign --verify --strict "$app"
-echo "$PWD/$app"
+echo "$app"

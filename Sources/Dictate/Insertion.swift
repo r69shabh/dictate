@@ -1,12 +1,15 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import OSLog
 
 private func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
     var result: CFTypeRef?
     guard AXUIElementCopyAttributeValue(element, key as CFString, &result) == .success else { return nil }
     return result
 }
+
+enum InsertionOutcome { case inserted, pasteSent, failed }
 
 @MainActor
 struct InsertionTarget {
@@ -16,35 +19,82 @@ struct InsertionTarget {
     private let selectedText: String?
     private let window: AXUIElement
     private let prefersNativePaste: Bool
+    private let usesWindowResponder: Bool
+    private static let log = Logger(subsystem: "local.voiceflow.mac", category: "Insertion")
+
+    private static func hostsWebEditor(_ app: NSRunningApplication) -> Bool {
+        let webApps = ["com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.google.Chrome",
+                       "com.google.Chrome.canary", "com.microsoft.edgemac", "com.brave.Browser",
+                       "org.mozilla.firefox", "org.chromium.Chromium", "company.thebrowser.Browser",
+                       "com.openai.chat", "com.openai.codex"]
+        if webApps.contains(app.bundleIdentifier ?? "") { return true }
+        guard let url = app.bundleURL.flatMap({ Bundle(url: $0)?.privateFrameworksURL }) else { return false }
+        return FileManager.default.fileExists(atPath: url.appendingPathComponent("Electron Framework.framework").path)
+    }
+
+    static func resolve(in app: NSRunningApplication?) async -> Self? {
+        guard let app, app.activationPolicy == .regular,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+        if let target = capture(in: app), !target.usesWindowResponder { return target }
+        // Electron creates its accessibility tree lazily. Ask for it only when
+        // normal focus lookup fails, then allow the editor to publish its caret.
+        if hostsWebEditor(app) {
+            let root = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetMessagingTimeout(root, 0.30)
+            _ = AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        }
+        for _ in 0..<6 {
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return nil }
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else {
+                return capture()
+            }
+            if let target = capture(in: app), !target.usesWindowResponder { return target }
+        }
+        return capture(in: app)
+    }
 
     static func capture(in app: NSRunningApplication? = NSWorkspace.shared.frontmostApplication) -> Self? {
         // macOS can authorize individual editors. The AX calls below check the
         // frontmost app's actual permission and return no target if denied.
-        guard let app,
+        guard !IsSecureEventInputEnabled(), let app,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
         let terminals = ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "org.alacritty"]
         guard !terminals.contains(app.bundleIdentifier ?? "") else { return nil }
         let root = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(root, 0.30)
         let appFocus = accessibilityElement(attribute(root, kAXFocusedUIElementAttribute))
-        let field = appFocus.flatMap(textField(for:)) ?? systemTextField(in: app.processIdentifier)
-        guard let element = field,
-              let window = accessibilityElement(attribute(root, kAXFocusedWindowAttribute))
-                  ?? accessibilityElement(attribute(element, kAXWindowAttribute)) else { return nil }
-        let range = selection(in: element)
-        let text = range == nil ? attribute(element, kAXSelectedTextAttribute) as? String : nil
-        let webComposer = ["com.openai.chat", "com.openai.codex"].contains(app.bundleIdentifier ?? "") || isInWebArea(element)
-        return Self(pid: app.processIdentifier, element: element, range: range, selectedText: text,
-                    window: window, prefersNativePaste: webComposer)
+        let focused = appFocus ?? systemFocus(in: app.processIdentifier)
+        if let focused, (attribute(focused, kAXSubroleAttribute) as? String == "AXSecureTextField" ||
+                        attribute(focused, kAXEnabledAttribute) as? Bool == false) { return nil }
+        let field = focused.flatMap(textField(for:))
+        guard let window = accessibilityElement(attribute(root, kAXFocusedWindowAttribute))
+                  ?? field.flatMap({ accessibilityElement(attribute($0, kAXWindowAttribute)) }) else { return nil }
+        if let field {
+            let range = selection(in: field)
+            let text = range == nil ? attribute(field, kAXSelectedTextAttribute) as? String : nil
+            return Self(pid: app.processIdentifier, element: field, range: range, selectedText: text,
+                        window: window, prefersNativePaste: hostsWebEditor(app) || isInWebArea(field),
+                        usesWindowResponder: false)
+        }
+        // Chromium sometimes exposes only the web container. The host's enabled
+        // Edit > Paste command can still route the edit to its real DOM responder.
+        let focus = focused ?? window
+        guard hostsWebEditor(app) || isInWebArea(focus),
+              let role = attribute(focus, kAXRoleAttribute) as? String,
+              ["AXWebArea", "AXGroup", "AXGenericElement", "AXWindow", "AXScrollArea", "AXSplitGroup"].contains(role),
+              attribute(focus, kAXSubroleAttribute) as? String != "AXSecureTextField",
+              attribute(focus, kAXEnabledAttribute) as? Bool != false else { return nil }
+        return Self(pid: app.processIdentifier, element: focus, range: nil, selectedText: nil, window: window,
+                    prefersNativePaste: true, usesWindowResponder: true)
     }
 
-    private static func systemTextField(in pid: pid_t) -> AXUIElement? {
+    private static func systemFocus(in pid: pid_t) -> AXUIElement? {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.30)
         guard let focused = accessibilityElement(attribute(system, kAXFocusedUIElementAttribute)) else { return nil }
         var focusedPID: pid_t = 0
         guard AXUIElementGetPid(focused, &focusedPID) == .success, focusedPID == pid else { return nil }
-        return textField(for: focused)
+        return focused
     }
 
     private static func textField(for focused: AXUIElement) -> AXUIElement? {
@@ -131,42 +181,52 @@ struct InsertionTarget {
     }
 
     func insert(_ raw: String, locale: Locale, board: NSPasteboard, startingCount: Int?) async
-        -> (inserted: Bool, pasteboardChangeCount: Int?) {
-        guard !raw.isEmpty, matches(Self.capture()) else { return (false, nil) }
+        -> (outcome: InsertionOutcome, pasteboardChangeCount: Int?) {
+        guard !raw.isEmpty, matches(Self.capture()) else { return (.failed, nil) }
         let text = range.map {
             Self.spaced(raw, before: neighbor(at: $0.location - 1),
                         after: neighbor(at: NSMaxRange($0)), locale: locale)
         } ?? raw
-        if prefersNativePaste {
-            if let result = await keyboardPaste(text, to: board, startingCount: startingCount) { return result }
-            if let result = await paste(text, to: board, startingCount: startingCount) { return result }
-        }
-        var writable = DarwinBoolean(false)
-        if AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &writable) == .success,
-           writable.boolValue, matches(Self.capture()) {
-            let result = AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString)
-            if result == .success { return (true, nil) }
-            // A timed-out edit may have succeeded. Never retry it into the document.
-            if result == .cannotComplete { return (false, nil) }
-        }
+        var stagedCount: Int?
+        if !prefersNativePaste, let result = replaceSelectedText(with: text) { return (result ? .inserted : .failed, nil) }
 
-        if prefersNativePaste { return (false, nil) }
-        if let result = await paste(text, to: board, startingCount: startingCount) { return result }
-        return await keyboardPaste(text, to: board, startingCount: startingCount) ?? (false, nil)
+        // A real Edit > Paste action reaches web composers through their usual
+        // input events and uses the same accessibility grant as focus lookup.
+        if board.name == .general, matches(Self.capture()),
+           TranscriptPaste.write(text, to: board, ifUnchangedSince: startingCount) {
+            stagedCount = board.changeCount
+            let valueBefore = attribute(element, kAXValueAttribute) as? String
+            let menuItem = pasteMenuItem()
+            guard matches(Self.capture()), board.changeCount == stagedCount else { return (.failed, stagedCount) }
+            if let menuItem, (attribute(menuItem, kAXEnabledAttribute) as? Bool) == true {
+                let result = AXUIElementPerformAction(menuItem, kAXPressAction as CFString)
+                if result == .success || result == .cannotComplete {
+                    if usesWindowResponder, result == .success { return (.pasteSent, stagedCount) }
+                    let observed = await observeEdit(from: valueBefore)
+                    Self.log.info("Paste menu result=\(result.rawValue) editObserved=\(observed) windowResponder=\(self.usesWindowResponder)")
+                    return (observed ? .inserted : (result == .success ? .pasteSent : .failed), stagedCount)
+                }
+            }
+            // Some editors omit the Paste menu. Use a keyboard equivalent only
+            // if macOS already permits it. An ambiguous dispatch is never retried.
+            if !usesWindowResponder, CGPreflightPostEventAccess(), let keys = Self.pasteKeys(),
+               matches(Self.capture()), board.changeCount == stagedCount {
+                keys.down.postToPid(pid)
+                keys.up.postToPid(pid)
+                return (await observeEdit(from: valueBefore) ? .inserted : .failed, stagedCount)
+            }
+        }
+        if prefersNativePaste, !usesWindowResponder, let result = replaceSelectedText(with: text) { return (result ? .inserted : .failed, stagedCount) }
+        return (.failed, stagedCount)
     }
 
-    private func keyboardPaste(_ text: String, to board: NSPasteboard, startingCount: Int?) async
-        -> (inserted: Bool, pasteboardChangeCount: Int?)? {
-        guard board.name == NSPasteboard.Name.general, CGPreflightPostEventAccess(),
-              let keys = Self.pasteKeys() else { return nil }
-        let valueBefore = attribute(element, kAXValueAttribute) as? String
-        guard matches(Self.capture()), TranscriptPaste.write(text, to: board, ifUnchangedSince: startingCount) else { return nil }
-        let stagedCount = board.changeCount
-        guard matches(Self.capture()), board.changeCount == stagedCount else { return (false, stagedCount) }
-        // Deliver a normal paste only to the process and editable field we just checked.
-        keys.down.postToPid(pid)
-        keys.up.postToPid(pid)
-        return (await observeEdit(from: valueBefore), stagedCount)
+    private func replaceSelectedText(with text: String) -> Bool? {
+        var writable = DarwinBoolean(false)
+        guard AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &writable) == .success,
+              writable.boolValue, matches(Self.capture()) else { return nil }
+        let result = AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString)
+        if result == .success { return true }
+        return result == .cannotComplete ? false : nil
     }
 
     static func pasteKeys() -> (down: CGEvent, up: CGEvent)? {
@@ -175,18 +235,6 @@ struct InsertionTarget {
         down.flags = .maskCommand
         up.flags = .maskCommand
         return (down, up)
-    }
-
-    private func paste(_ text: String, to board: NSPasteboard, startingCount: Int?) async
-        -> (inserted: Bool, pasteboardChangeCount: Int?)? {
-        guard let paste = pasteMenuItem(), matches(Self.capture()),
-              TranscriptPaste.write(text, to: board, ifUnchangedSince: startingCount) else { return nil }
-        let stagedCount = board.changeCount
-        guard (attribute(paste, kAXEnabledAttribute) as? Bool) != false,
-              matches(Self.capture()), board.changeCount == stagedCount else { return (false, stagedCount) }
-        let valueBefore = attribute(element, kAXValueAttribute) as? String
-        guard AXUIElementPerformAction(paste, kAXPressAction as CFString) == .success else { return (false, stagedCount) }
-        return (await observeEdit(from: valueBefore), stagedCount)
     }
 
     private func observeEdit(from valueBefore: String?) async -> Bool {

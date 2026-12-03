@@ -4,6 +4,7 @@ import AVFoundation
 import Speech
 import FoundationModels
 import ApplicationServices
+import OSLog
 
 enum Phase { case idle, preparing, listening, finishing, done, recover, problem }
 enum Page: String, CaseIterable, Identifiable {
@@ -43,6 +44,7 @@ final class Studio {
     var showOriginal = false { didSet { copied = false } }
     var lastFinished: Date?
     var shortcutWorks = true
+    private var insertionOutcome = InsertionOutcome.failed
     var copied = false
     private(set) var resultSession: UUID?
     static let resultDisplaySeconds: Double = 15
@@ -64,10 +66,12 @@ final class Studio {
     private let defaults = UserDefaults.standard
     private(set) var session = UUID()
     private var lastEditorPID: pid_t?
-    private var pastePermissionNeeded = false
+    private(set) var openedTypingSettings = false
+    var typingSetupError = ""
     private(set) var askedForTypingAccess = false
     private(set) var insertionNeedsTypingAccess = false
     private(set) var hasTypingAccess = false
+    private(set) var hasLimitedTypingAccess = false
     var usesLiveActivity: Bool { didSet { defaults.set(usesLiveActivity, forKey: "menuActivity") } }
     var showsFloatingBar: Bool {
         phase != .idle && !usesLiveActivity
@@ -98,7 +102,10 @@ final class Studio {
         case .preparing: "Getting ready"
         case .listening: "Listening"
         case .finishing: "Finishing"
-        case .done: copied ? "Copied" : (destination == .practice ? "Practice complete" : "Inserted")
+        case .done:
+            if copied { "Copied" }
+            else if destination == .practice { "Practice complete" }
+            else { insertionOutcome == .pasteSent ? "Paste sent" : "Inserted" }
         case .recover: copied ? "Copied" : "Ready to copy"
         case .problem: "Dictation paused"
         }
@@ -170,7 +177,10 @@ final class Studio {
         self.destination = destination
         let editor = destination == .external ? NSWorkspace.shared.frontmostApplication : nil
         insertionNeedsTypingAccess = false
-        lastEditorPID = editor?.processIdentifier
+        lastEditorPID = nil
+        if let editor, editor.activationPolicy == .regular, editor.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            lastEditorPID = editor.processIdentifier
+        }
         preview = ""
         meter = Array(repeating: 0, count: Self.meterSampleCount)
         message = ""
@@ -265,7 +275,11 @@ final class Studio {
                 last = final
                 Shortcuts.shared.allowCancel(false)
                 let editor = destination == .external ? NSWorkspace.shared.frontmostApplication : nil
-                let target = InsertionTarget.capture(in: editor)
+                let target = await InsertionTarget.resolve(in: editor)
+                guard session == token, !Task.isCancelled else { return }
+                if destination == .external {
+                    Logger(subsystem: "local.voiceflow.mac", category: "Insertion").info("Resolved focused editor: \(target != nil); target application: \(editor?.bundleIdentifier ?? "none", privacy: .private)")
+                }
                 await deliver(final, destination: destination, to: board, startingCount: stopClipboardCount,
                               copySince: copySince, target: target, bundleID: editor?.bundleIdentifier)
                 if session == token { self.recording = nil }
@@ -275,8 +289,10 @@ final class Studio {
 
     private func restoreEditorAfterActivity() async {
         // A widget link can activate Dictate after its URL is delivered.
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier,
-              let editorPID = lastEditorPID,
+        let front = NSWorkspace.shared.frontmostApplication
+        let isRecordingControl = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+            || ["com.apple.controlcenter", "com.apple.systemuiserver"].contains(front?.bundleIdentifier ?? "")
+        guard isRecordingControl, let editorPID = lastEditorPID,
               let editor = NSRunningApplication(processIdentifier: editorPID) else { return }
         NSApp.yieldActivation(to: editor)
         guard editor.activate() else { return }
@@ -290,25 +306,31 @@ final class Studio {
     func deliver(_ final: String, destination: Destination, to board: NSPasteboard, startingCount: Int?,
                  copySince: Int? = nil, target: InsertionTarget? = nil, bundleID: String? = nil) async {
         let token = session
-        var inserted = false
+        var outcome = InsertionOutcome.failed
         var stagedPasteCount: Int?
         if destination == .external, let target {
             let result = await target.insert(final, locale: Locale(identifier: localeID), board: board,
                                              startingCount: copySince ?? startingCount)
-            inserted = result.inserted
+            outcome = result.outcome
             stagedPasteCount = result.pasteboardChangeCount
         }
         guard session == token, !Task.isCancelled else { return }
         resultSession = token
         if let copySince {
-            copied = TranscriptPaste.write(final, to: board, ifUnchangedSince: stagedPasteCount ?? copySince)
+            // A web editor can consume Paste asynchronously. Keep the item it
+            // was offered alive instead of clearing the clipboard a second time.
+            if let stagedPasteCount {
+                copied = board.changeCount == stagedPasteCount
+            } else {
+                copied = TranscriptPaste.write(final, to: board, ifUnchangedSince: copySince)
+            }
         }
-        if destination == .practice || inserted {
+        insertionOutcome = outcome
+        if destination == .practice || outcome != .failed {
             phase = .done
         } else {
             phase = .recover
-            pastePermissionNeeded = target != nil && !CGPreflightPostEventAccess()
-            insertionNeedsTypingAccess = pastePermissionNeeded || (bundleID.map { !Self.typingAccess(for: $0) } ?? false)
+            insertionNeedsTypingAccess = bundleID.map { !Self.typingAccess(for: $0) } ?? false
             message = insertionNeedsTypingAccess
                 ? "Allow typing access to insert into the selected app."
                 : "Dictate couldn’t confirm a paste. Focus an editable field when dictation finishes."
@@ -387,8 +409,9 @@ final class Studio {
     }
 
     func refreshTypingAccess() {
-        if pastePermissionNeeded && CGPreflightPostEventAccess() { pastePermissionNeeded = false }
-        hasTypingAccess = Self.typingAccess() && !pastePermissionNeeded
+        hasTypingAccess = Self.typingAccess()
+        hasLimitedTypingAccess = !hasTypingAccess && AXIsProcessTrusted()
+        if hasTypingAccess { typingSetupError = "" }
         if hasTypingAccess && insertionNeedsTypingAccess {
             insertionNeedsTypingAccess = false
             message = ""
@@ -396,18 +419,22 @@ final class Studio {
     }
 
     func requestTypingAccess() {
-        askedForTypingAccess = true
-        // The macOS request is asynchronous. Let the system own the consent UI.
-        if pastePermissionNeeded && Self.typingAccess() {
-            _ = CGRequestPostEventAccess()
-        } else {
+        refreshTypingAccess()
+        guard !hasTypingAccess else { return }
+        typingSetupError = ""
+        let firstRequest = !askedForTypingAccess
+        if firstRequest {
+            askedForTypingAccess = true
             _ = Self.typingAccess(prompt: true)
         }
-        refreshTypingAccess()
+        if #available(macOS 27.3, *) {
+            openTypingPermissions()
+        } else if !firstRequest {
+            openTypingPermissions()
+        }
         typingAccessTask?.cancel()
-        guard !hasTypingAccess else { return }
         typingAccessTask = Task { [weak self] in
-            for _ in 0..<45 {
+            for _ in 0..<120 {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 guard let self else { return }
                 refreshTypingAccess()
@@ -416,10 +443,38 @@ final class Studio {
         }
     }
 
-    func openTypingPermissions() {
-        let pane = if #available(macOS 27.3, *) { "com.apple.settings.PrivacySecurity.extension" }
-            else { "com.apple.preference.security?Privacy_Accessibility" }
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:" + pane)!)
+    private func openTypingPermissions() {
+        let pane = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
+        if let url = URL(string: pane), NSWorkspace.shared.open(url) {
+            openedTypingSettings = true
+        } else {
+            typingSetupError = "System Settings couldn’t open. Choose Privacy & Security in System Settings to manage typing access."
+        }
+    }
+
+    func restartForTypingAccess() {
+        refreshTypingAccess()
+        guard !busy, !hasTypingAccess else { return }
+        let alert = NSAlert()
+        alert.messageText = "Restart Dictate to recheck access?"
+        alert.informativeText = last.isEmpty ? "Dictate will reopen these settings." : "Restarting clears the latest in-app transcript. Your clipboard is preserved."
+        alert.addButton(withTitle: "Restart Dictate")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn, !busy else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        configuration.arguments = ["--typing-setup"]
+        Shortcuts.shared.unregisterAll()
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
+            Task { @MainActor in
+                if error != nil {
+                    self.updateShortcuts()
+                    self.typingSetupError = "Dictate couldn’t reopen. Quit and open Dictate to check access again."
+                } else {
+                    NSApp.terminate(nil)
+                }
+            }
+        }
     }
 
     func refreshDevices() { devices = AudioDevice.inputs() }

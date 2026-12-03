@@ -5,6 +5,14 @@ import AVFoundation
 @main
 enum DictateApp {
     @MainActor static func main() async {
+        #if DICTATE_BROWSER_CHECK
+        if CommandLine.arguments.dropFirst().first == "--check-browser-insertion" {
+            _ = NSApplication.shared
+            do { try await BrowserInsertionCheck.run() }
+            catch { FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8)); exit(1) }
+            return
+        }
+        #endif
         if CommandLine.arguments.dropFirst().first == "--benchmark" {
             do { try await Benchmark.run(Array(CommandLine.arguments.dropFirst(2))) }
             catch { FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8)); exit(1) }
@@ -60,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             MainActor.assumeIsolated { self?.studio.editorActivated(app) }
         })
-        if !UserDefaults.standard.bool(forKey: "settingsIntroduced") {
+        if !UserDefaults.standard.bool(forKey: "settingsIntroduced") || CommandLine.arguments.contains("--typing-setup") {
             showWindow(.settings)
             UserDefaults.standard.set(true, forKey: "settingsIntroduced")
         }
