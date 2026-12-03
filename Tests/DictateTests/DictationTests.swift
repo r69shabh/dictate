@@ -42,6 +42,14 @@ private func grammarAndLanguage() {
     let english = Locale(identifier: "en-US")
     precondition(Cleanup.accepts("They are ready.", original: "they is ready", words: []))
     precondition(Cleanup.basic("they is ready", locale: english) == "They are ready.")
+    precondition(Cleanup.basic("i finished the draft. can you read it", locale: english) == "I finished the draft. Can you read it?")
+    precondition(Cleanup.basic("when i get home i will call", locale: english) == "When I get home I will call.")
+    precondition(Cleanup.basic("I I think we can go", locale: english) == "I think we can go.")
+    precondition(Cleanup.basic("iPhone works. macOS works too", locale: english) == "iPhone works. macOS works too.")
+    precondition(Cleanup.accepts("I am here. We don’t have the files.", original: "I'm here we do not have the files", words: []))
+    precondition(Cleanup.accepts("I can't send it.", original: "I I cannot send it", words: []))
+    precondition(!Cleanup.accepts("I can send it.", original: "I I cannot send it", words: []))
+    precondition(!Cleanup.accepts("I really mean it.", original: "I really really mean it", words: []))
     precondition(!Cleanup.accepts("She will send it.", original: "She might send it.", words: []))
     precondition(Cleanup.basic("je suis ici", locale: Locale(identifier: "fr-FR")) == "je suis ici")
     var japanese = TranscriptSegments(locale: Locale(identifier: "ja-JP"))
@@ -113,6 +121,35 @@ private func grammarAndLanguage() {
 }
 
 @main enum RegressionChecks {
+    @MainActor private static func completedRecordingActions() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let studio = Studio()
+        studio.last = "An editable result."
+        studio.deliver(studio.last, destination: .external, to: board, startingCount: nil)
+        precondition(studio.phase == .recover && studio.resultSession == studio.session)
+        let link = RecordingLink.copy(studio.session)
+        studio.handleRecordingLink(RecordingLink.copy(UUID()), pasteboard: board)
+        precondition(board.string(forType: .string) == nil && !studio.copied)
+        studio.handleRecordingLink(link, pasteboard: board)
+        precondition(board.string(forType: .string) == studio.last && studio.status == "Copied")
+        try? await Task.sleep(for: .seconds(5))
+        precondition(studio.phase == .done && studio.copied)
+        studio.close()
+        let writes = board.changeCount
+        studio.handleRecordingLink(link, pasteboard: board)
+        precondition(board.changeCount == writes)
+        let partial = Studio()
+        let interruptedID = partial.session
+        partial.phase = .listening
+        partial.preview = "Partial result"
+        partial.interrupted()
+        precondition(partial.resultSession == interruptedID)
+        partial.handleRecordingLink(RecordingLink.copy(interruptedID), pasteboard: board)
+        precondition(board.string(forType: .string) == "Partial result" && partial.status == "Copied")
+        partial.close()
+    }
+
     @MainActor static func main() async {
         replacementOfProvisionalSpeech()
         replacesOnlyCompleteDictionaryTerms()
@@ -122,6 +159,7 @@ private func grammarAndLanguage() {
         grammarAndLanguage()
         let english = Locale(identifier: "en-US")
         tryPasteInEditor()
+        await completedRecordingActions()
         precondition(InsertionTarget.spaced("Next.", before: ".", after: nil, locale: english) == " Next.")
         precondition(InsertionTarget.spaced("word", before: " ", after: ",", locale: english) == "word")
         precondition(InsertionTarget.spaced("今日", before: "は", after: "が", locale: Locale(identifier: "ja-JP")) == "今日")
@@ -144,12 +182,27 @@ private func grammarAndLanguage() {
         navigation.select(.dictionary)
         precondition(!navigation.canGoForward)
         let studio = Studio()
+        let stopLink = RecordingLink.stop(studio.session)
+        precondition(RecordingLink.stops(studio.session, url: stopLink))
+        precondition(!RecordingLink.stops(UUID(), url: stopLink))
+        precondition(!RecordingLink.stops(studio.session, url: URL(string: "dictate-recorder://stop/")!))
         studio.phase = .listening
         studio.cancel()
         precondition(studio.phase == .idle)
         precondition(Cleanup.basic("why does she have the file", locale: english) == "Why does she have the file?")
         recordingIndicatorSelection()
         stableIndicatorSize()
+        let settings = SettingsWindow(studio: Studio())
+        precondition(settings.window?.level == .floating && settings.window?.hidesOnDeactivate == false)
+        let interrupted = Studio()
+        interrupted.phase = .listening
+        interrupted.interrupted()
+        precondition(interrupted.phase == .problem)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(11))
+        while interrupted.phase == .problem, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        precondition(interrupted.phase == .idle && !interrupted.message.isEmpty)
         print("All dictation regression checks passed.")
         if CommandLine.arguments.contains("--proofread") {
             let input = "they is ready and we has the files"
@@ -161,6 +214,12 @@ private func grammarAndLanguage() {
             precondition(unchanged.text.lowercased().contains("might not") && unchanged.text.contains("$2.50") && unchanged.text.contains("Priya") && unchanged.text.contains("Friday"))
             print("Protected details (" + unchanged.source + "): " + unchanged.text)
             precondition(result.text.lowercased().contains("they are ready") && result.text.lowercased().contains("we have the files"))
+            let passage = "I I finished the draft can you read it before lunch"
+            let sentences = await Cleanup.run(passage, locale: english, words: [])
+            print("Statement and question (" + sentences.source + "): " + sentences.text)
+            if sentences.source == "Apple Intelligence" {
+                precondition(sentences.text.contains(".") && sentences.text.hasSuffix("?"))
+            }
         }
     }
 }

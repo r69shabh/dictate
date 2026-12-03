@@ -234,7 +234,12 @@ struct RecordingBar: View {
                 Button { studio.copyLast() } label: { Image(systemName: "doc.on.doc") }.accessibilityLabel("Copy text")
                 Button { studio.close() } label: { Image(systemName: "xmark.circle.fill") }.help("Dismiss")
             case .problem:
-                Button { studio.showResult?(); studio.close() } label: { Label("View details", systemImage: "exclamationmark.circle") }
+                Button { studio.showResult?(); studio.close() } label: {
+                    Label(studio.message, systemImage: "exclamationmark.circle")
+                        .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                }.help("Open error details in Transcript")
+                Button { studio.close() } label: { Image(systemName: "xmark.circle.fill") }
+                    .accessibilityLabel("Dismiss").help("Dismiss")
             case .done:
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.mint)
                 Button { studio.showResult?() } label: {
@@ -243,12 +248,18 @@ struct RecordingBar: View {
                         Text(studio.last).lineLimit(1).truncationMode(.tail)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.help("Open the full transcript")
+                Button { studio.copyLast() } label: { Image(systemName: studio.copied ? "checkmark" : "doc.on.doc") }
+                    .accessibilityLabel(studio.copied ? "Copied" : "Copy transcript").help("Copy transcript")
             case .idle: Image(systemName: "waveform")
             }
         }.padding(.horizontal, 12).buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(.primary)
             .frame(width: Self.size.width, height: Self.size.height)
-            .background { if opaque { Capsule().fill(.background) } }
-            .glassEffect(.regular, in: .capsule)
+            .foregroundStyle(.white)
+            .background {
+                if opaque { Capsule().fill(Color(white: 0.13)) }
+                else { Capsule().fill(.clear).glassEffect(.regular.tint(.black.opacity(0.65)), in: .capsule) }
+            }
+            .environment(\.colorScheme, .dark)
             .accessibilityElement(children: .contain).accessibilityLabel(studio.status).help(studio.status)
     }
 }

@@ -21,6 +21,11 @@ final class MenuActivity {
     private var lastPhase: Phase?
     private var lastEnabled = false
     private var lastStatus = ""
+    private var lastMeterUpdate = ContinuousClock.now
+    private var lastLevels: [UInt8] = []
+    private var listeningSince: Date?
+    private var announcedSession: UUID?
+    private var meterUpdatePending = false
 
     @available(macOS 27.3, *)
     private nonisolated static func activity(withID id: String?) -> sending Activity<DictationAttributes>? {
@@ -31,13 +36,36 @@ final class MenuActivity {
         guard #available(macOS 27.3, *) else { return }
         let phase = studio.phase, enabled = studio.usesLiveActivity, status = studio.status
         let session = studio.session
-        guard lastSession != session || lastPhase != phase || lastEnabled != enabled || lastStatus != status else { return }
+        let changed = lastSession != session || lastPhase != phase || lastEnabled != enabled || lastStatus != status
+        let now = ContinuousClock.now
+        let samples = enabled && phase == .listening ? studio.meter : []
+        if !changed {
+            guard !samples.isEmpty, !meterUpdatePending, lastMeterUpdate.duration(to: now) >= .seconds(1) else { return }
+        }
+        let levels = samples.map { UInt8((min(1, max(0, $0)) * 31).rounded()) }
+        guard changed || levels != lastLevels else { return }
+        if phase == .listening && (lastPhase != .listening || lastSession != session) { listeningSince = .now }
+        var state = DictationAttributes.ContentState(status: status, recording: phase == .listening)
+        state.levels = levels
+        state.listeningSince = listeningSince
+        state.finished = phase == .done
+        state.needsAttention = phase == .recover || phase == .problem
+        if phase == .done || phase == .recover, !studio.last.isEmpty {
+            // ActivityKit limits the encoded state size. One grapheme can be many bytes.
+            state.resultPreview = String(decoding: studio.last.prefix(100).utf8.prefix(512), as: UTF8.self)
+            state.resultSession = studio.resultSession
+            state.copied = studio.copied
+        }
+        lastLevels = levels
+        lastMeterUpdate = now
+        if !changed { meterUpdatePending = true }
         lastSession = session
         lastPhase = phase
         lastEnabled = enabled
         lastStatus = status
         let previous = pending
         pending = Task {
+            defer { if !changed { meterUpdatePending = false } }
             await previous?.value
             typealias Live = Activity<DictationAttributes>
             if !cleanedUp {
@@ -45,12 +73,16 @@ final class MenuActivity {
                 cleanedUp = true
             }
             let activity = Self.activity(withID: activeID)
-            let content = ActivityContent(state: DictationAttributes.ContentState(status: status, recording: phase == .listening),
-                                          staleDate: nil)
+            let content = ActivityContent(state: state, staleDate: nil)
             if enabled && [.preparing, .listening, .finishing].contains(phase) {
-                guard studio.busy, studio.session == session, studio.usesLiveActivity, studio.activityNotice.isEmpty else { return }
+                guard studio.phase == phase, studio.session == session, studio.usesLiveActivity, studio.activityNotice.isEmpty else { return }
                 if let activity, activity.attributes.sessionID == session.uuidString {
-                    await activity.update(content)
+                    if phase == .listening && announcedSession != session {
+                        announcedSession = session
+                        await activity.update(content, alertConfiguration: .init(title: "Dictate", body: "Listening", sound: .default))
+                    } else {
+                        await activity.update(content)
+                    }
                 } else {
                     stateMonitor?.cancel()
                     if let activity { await activity.end(nil, dismissalPolicy: .immediate) }
@@ -61,9 +93,14 @@ final class MenuActivity {
                         }
                         let activity = try Live.request(attributes: .init(sessionID: session.uuidString, started: .now), content: content, pushType: nil)
                         activeID = activity.id
+                        if phase == .listening && announcedSession != session {
+                            announcedSession = session
+                            await activity.update(content, alertConfiguration: .init(title: "Dictate", body: "Listening", sound: .default))
+                        }
                         stateMonitor = Task {
                             for await state in activity.activityStateUpdates {
-                                guard !Task.isCancelled, studio.busy, studio.session == session else { return }
+                                guard !Task.isCancelled, studio.phase != .idle,
+                                      studio.session == session || studio.resultSession == session else { return }
                                 if state == .dismissed || state == .ended {
                                     studio.activityNotice = "The Live Activity closed. Using the floating bar for this recording."
                                     return
@@ -75,11 +112,19 @@ final class MenuActivity {
                         studio.activityNotice = "macOS couldn’t start a Live Activity. Using the floating bar for this recording."
                     }
                 }
+            } else if enabled && [.done, .recover, .problem].contains(phase) {
+                // Ended Live Activities can disappear immediately from the menu bar.
+                // Keep the terminal state interactive until Studio dismisses it.
+                guard studio.phase == phase, studio.session == session else { return }
+                if let activity {
+                    await activity.update(content)
+                } else if studio.activityNotice.isEmpty {
+                    studio.activityNotice = "The Live Activity is unavailable. Showing the result in the floating bar."
+                }
             } else {
                 stateMonitor?.cancel()
                 if let activity {
-                    let brieflyShowResult = enabled && [.done, .recover, .problem].contains(phase)
-                    await activity.end(content, dismissalPolicy: brieflyShowResult ? .after(.now.addingTimeInterval(4)) : .immediate)
+                    await activity.end(nil, dismissalPolicy: .immediate)
                 }
                 activeID = nil
                 if !enabled { studio.activityNotice = "" }

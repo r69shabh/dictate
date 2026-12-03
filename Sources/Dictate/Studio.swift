@@ -43,6 +43,8 @@ final class Studio {
     var lastFinished: Date?
     var shortcutWorks = true
     var copied = false
+    private(set) var resultSession: UUID?
+    static let resultDisplaySeconds: Double = 15
     var devices = AudioDevice.inputs()
     var localeID: String { didSet { defaults.set(localeID, forKey: "locale"); checkModel() } }
     var choice: EngineChoice { didSet { defaults.set(choice.rawValue, forKey: "recognizer"); checkModel() } }
@@ -59,6 +61,7 @@ final class Studio {
     @ObservationIgnored private var dismissTask: Task<Void, Never>?
     private let defaults = UserDefaults.standard
     private(set) var session = UUID()
+    private var lastEditorPID: pid_t?
     private var insertionTarget: InsertionTarget?
     var accessHelp = ""
     private(set) var hasTypingAccess = false
@@ -93,7 +96,7 @@ final class Studio {
         case .preparing: "Getting ready"
         case .listening: "Listening"
         case .finishing: "Finishing"
-        case .done: destination == .practice ? "Practice complete" : (copied ? "Copied" : "Inserted")
+        case .done: copied ? "Copied" : (destination == .practice ? "Practice complete" : "Inserted")
         case .recover: "Ready to copy"
         case .problem: "Dictation paused"
         }
@@ -160,9 +163,11 @@ final class Studio {
         guard !busy else { return }
         dismissTask?.cancel()
         session = UUID()
+        resultSession = nil
         let token = session
         self.destination = destination
         insertionTarget = destination == .external ? InsertionTarget.capture() : nil
+        lastEditorPID = insertionTarget?.pid
         startingClipboardCount = destination == .external ? NSPasteboard.general.changeCount : nil
         preview = ""
         meter = Array(repeating: 0, count: 12)
@@ -200,6 +205,29 @@ final class Studio {
                 }
             } catch { if session == token { fail(error.localizedDescription) } }
         }
+    }
+
+    func editorActivated(_ app: NSRunningApplication?) {
+        guard busy, let app, app.activationPolicy == .regular,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        lastEditorPID = app.processIdentifier
+    }
+
+    func handleRecordingLink(_ url: URL, pasteboard: NSPasteboard = .general) {
+        if let resultSession, url == RecordingLink.copy(resultSession),
+           phase == .done || phase == .recover {
+            copyLast(to: pasteboard)
+            return
+        }
+        guard phase == .listening, RecordingLink.stops(session, url: url) else { return }
+        // Opening the widget link can activate this menu-bar app. Give the original
+        // editor back focus only if the user was still working in it.
+        if NSApp.isActive, let target = insertionTarget, lastEditorPID == target.pid,
+           let editor = NSRunningApplication(processIdentifier: target.pid) {
+            NSApp.yieldActivation(to: editor)
+            editor.activate()
+        }
+        stop()
     }
 
     func stop() {
@@ -240,15 +268,17 @@ final class Studio {
     }
 
     func deliver(_ final: String, destination: Destination, to board: NSPasteboard, startingCount: Int?) {
+        resultSession = session
         if destination == .external {
             guard insertionTarget?.insert(final, locale: Locale(identifier: localeID), board: board, startingCount: startingCount) == true else {
                 phase = .recover
                 message = "Dictate couldn’t confirm insertion. Check that the same text field is focused and that Dictate has typing access in Settings."
+                dismiss(after: Self.resultDisplaySeconds)
                 return
             }
         }
         phase = .done
-        dismiss(after: destination == .external ? 4 : 2)
+        dismiss(after: Self.resultDisplaySeconds)
     }
 
     func cancel() {
@@ -264,10 +294,12 @@ final class Studio {
     }
 
     private func fail(_ reason: String) {
+        let failedSession = session
         resetSession()
         message = reason
-        if !preview.isEmpty { original = preview; last = preview; showOriginal = false; lastFinished = .now; outputNote = "Partial transcript"; phase = .recover }
+        if !preview.isEmpty { original = preview; last = preview; showOriginal = false; lastFinished = .now; outputNote = "Partial transcript"; resultSession = failedSession; phase = .recover }
         else { phase = .problem }
+        dismiss(after: phase == .recover ? Self.resultDisplaySeconds : 8)
     }
 
     private func resetSession() {
@@ -291,17 +323,21 @@ final class Studio {
 
     func dismiss(after seconds: Double) {
         dismissTask?.cancel()
+        let deadline = ContinuousClock.now.advanced(by: .seconds(seconds))
         dismissTask = Task {
-            try? await Task.sleep(for: .seconds(seconds))
+            try? await Task.sleep(until: deadline, clock: .continuous)
             if !Task.isCancelled { close() }
         }
     }
 
-    func copyLast(originalVersion: Bool = false) {
+    func copyLast(originalVersion: Bool = false, to board: NSPasteboard = .general) {
         let value = originalVersion ? original : last
         guard !value.isEmpty else { return }
-        copied = TranscriptPaste.write(value, to: .general)
-        if copied && phase == .recover { phase = .done; dismiss(after: 4) }
+        copied = TranscriptPaste.write(value, to: board)
+        if copied && (phase == .recover || phase == .done) {
+            phase = .done
+            dismiss(after: Self.resultDisplaySeconds)
+        }
     }
 
     func clearLast() { original = ""; last = ""; preview = ""; copied = false; if !busy { close() } }

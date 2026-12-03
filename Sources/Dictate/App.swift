@@ -46,15 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         installEditingMenu()
         updateIcon()
-        #if DICTATE_MACOS_27_3_SDK
-        if #available(macOS 27.3, *) {
-            StopDictationIntent.stop = { [weak self] sessionID in
-                guard let studio = self?.studio, studio.session.uuidString == sessionID,
-                      studio.phase == .listening else { return }
-                studio.stop()
-            }
-        }
-        #endif
+        observeActivity()
         studio.showResult = { [weak self] in self?.showWindow(.transcript) }
         studio.configure()
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
@@ -63,10 +55,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         observers.append(NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.studio.interrupted() }
         })
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil, queue: .main) { [weak self] notification in
+            let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated { self?.studio.editorActivated(app) }
+        })
         if !UserDefaults.standard.bool(forKey: "settingsIntroduced") {
             showWindow(.settings)
             UserDefaults.standard.set(true, forKey: "settingsIntroduced")
         }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls { studio.handleRecordingLink(url) }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -77,16 +78,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return .terminateLater
     }
 
-    private func updateIcon() {
+    private func observeActivity() {
         withObservationTracking {
             menuActivity.sync(studio: studio)
+        } onChange: { [weak self] in Task { @MainActor in self?.observeActivity() } }
+    }
+
+    private func updateIcon() {
+        withObservationTracking {
             if studio.showsFloatingBar {
                 if bar?.isVisible != true { showBar() }
             } else if bar?.isVisible == true {
                 bar?.orderOut(nil)
             }
-            let symbol = studio.phase == .listening ? "stop.circle.fill" : "waveform"
-            item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Dictate, " + studio.status)
+            item.button?.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "Dictate, " + studio.status)
             item.button?.image?.isTemplate = true
             item.button?.toolTip = studio.busy ? studio.status : "Click to dictate · Right-click for settings"
         } onChange: { [weak self] in Task { @MainActor in self?.updateIcon() } }

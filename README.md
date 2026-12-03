@@ -10,7 +10,7 @@ Place the cursor in an editable field. Press **Control–Option–Space** once o
 
 **Proofread** uses the on-device Apple Foundation Model for supported languages and preserves a basic formatting fallback. **As Dictated** uses the recognizer's punctuation and personal vocabulary. Each recording uses one selected recognition locale. Audio and the latest transcript are held in memory. The native Paste fallback places its text on the clipboard. **Dictate Here** keeps practice results inside the app until you choose Copy.
 
-Choose **Dictation → Recording indicator → Floating Bar** or **Live Activity**. The floating bar sits at the bottom of the screen. The Live Activity appears in the menu bar or Dynamic Island on supported Macs. Expand it and click **Stop**, or press your dictation shortcut again. The Live Activity shows recording status and elapsed time. If macOS cannot display it, Dictate uses the floating bar for that session.
+Choose **Dictation → Recording indicator → Floating Bar** or **Live Activity**. The dark Liquid Glass bar sits at the bottom of the screen. Errors without a transcript clear from the bar after eight seconds and remain available in Transcript. On supported Macs the Live Activity shows a red microphone waveform in the menu bar or Dynamic Island. Dictate requests expansion when recording starts. Click the compact activity to reopen the elapsed timer and Stop control at any time during recording. After recording, the result stays available for 15 seconds. Open the activity to see a preview and click Copy. A successful copy shows a checkmark and “Copied.” If macOS cannot display the activity, Dictate uses the floating bar for that session.
 
 ## Development
 
