@@ -64,8 +64,7 @@ final class Studio {
     private let defaults = UserDefaults.standard
     private(set) var session = UUID()
     private var lastEditorPID: pid_t?
-    private var insertionTarget: InsertionTarget?
-    private var insertionBundleID: String?
+    private var pastePermissionNeeded = false
     private(set) var askedForTypingAccess = false
     private(set) var insertionNeedsTypingAccess = false
     private(set) var hasTypingAccess = false
@@ -74,7 +73,6 @@ final class Studio {
         phase != .idle && !usesLiveActivity
     }
     var activityNotice = ""
-    private var startingClipboardCount: Int?
     private var destination: Destination = .external
     private var shortcutLatch = ShortcutLatch()
 
@@ -171,11 +169,8 @@ final class Studio {
         let token = session
         self.destination = destination
         let editor = destination == .external ? NSWorkspace.shared.frontmostApplication : nil
-        insertionTarget = InsertionTarget.capture(in: editor)
-        insertionBundleID = editor?.bundleIdentifier
         insertionNeedsTypingAccess = false
-        lastEditorPID = insertionTarget?.pid
-        startingClipboardCount = destination == .external ? NSPasteboard.general.changeCount : nil
+        lastEditorPID = editor?.processIdentifier
         preview = ""
         meter = Array(repeating: 0, count: Self.meterSampleCount)
         message = ""
@@ -239,7 +234,8 @@ final class Studio {
         if phase == .preparing { cancel(); return }
         guard phase == .listening, let recording else { return }
         let board = NSPasteboard.general
-        let copySince = usesLiveActivity ? board.changeCount : nil
+        let stopClipboardCount = board.changeCount
+        let copySince = usesLiveActivity ? stopClipboardCount : nil
         recording.stopCapture()
         phase = .finishing
         meter = Array(repeating: 0, count: Self.meterSampleCount)
@@ -268,12 +264,11 @@ final class Studio {
                 lastFinished = .now
                 last = final
                 Shortcuts.shared.allowCancel(false)
-                deliver(final, destination: destination, to: board, startingCount: startingClipboardCount,
-                        copySince: copySince)
-                self.recording = nil
-                insertionTarget = nil
-                insertionBundleID = nil
-                startingClipboardCount = nil
+                let editor = destination == .external ? NSWorkspace.shared.frontmostApplication : nil
+                let target = InsertionTarget.capture(in: editor)
+                await deliver(final, destination: destination, to: board, startingCount: stopClipboardCount,
+                              copySince: copySince, target: target, bundleID: editor?.bundleIdentifier)
+                if session == token { self.recording = nil }
             } catch { if session == token { fail(error.localizedDescription) } }
         }
     }
@@ -281,29 +276,30 @@ final class Studio {
     private func restoreEditorAfterActivity() async {
         // A widget link can activate Dictate after its URL is delivered.
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier,
-              let target = insertionTarget, lastEditorPID == target.pid,
-              let editor = NSRunningApplication(processIdentifier: target.pid) else { return }
+              let editorPID = lastEditorPID,
+              let editor = NSRunningApplication(processIdentifier: editorPID) else { return }
         NSApp.yieldActivation(to: editor)
         guard editor.activate() else { return }
         let deadline = ContinuousClock.now.advanced(by: .milliseconds(350))
-        while lastEditorPID == target.pid, NSWorkspace.shared.frontmostApplication?.processIdentifier != target.pid,
+        while lastEditorPID == editorPID, NSWorkspace.shared.frontmostApplication?.processIdentifier != editorPID,
               !Task.isCancelled, ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(25))
         }
     }
 
     func deliver(_ final: String, destination: Destination, to board: NSPasteboard, startingCount: Int?,
-                 copySince: Int? = nil) {
-        resultSession = session
+                 copySince: Int? = nil, target: InsertionTarget? = nil, bundleID: String? = nil) async {
+        let token = session
         var inserted = false
         var stagedPasteCount: Int?
-        if destination == .external {
-            if let result = insertionTarget?.insert(final, locale: Locale(identifier: localeID), board: board,
-                                                     startingCount: copySince ?? startingCount) {
-                inserted = result.inserted
-                stagedPasteCount = result.pasteboardChangeCount
-            }
+        if destination == .external, let target {
+            let result = await target.insert(final, locale: Locale(identifier: localeID), board: board,
+                                             startingCount: copySince ?? startingCount)
+            inserted = result.inserted
+            stagedPasteCount = result.pasteboardChangeCount
         }
+        guard session == token, !Task.isCancelled else { return }
+        resultSession = token
         if let copySince {
             copied = TranscriptPaste.write(final, to: board, ifUnchangedSince: stagedPasteCount ?? copySince)
         }
@@ -311,10 +307,11 @@ final class Studio {
             phase = .done
         } else {
             phase = .recover
-            insertionNeedsTypingAccess = insertionBundleID.map { !Self.typingAccess(for: $0) } ?? false
+            pastePermissionNeeded = target != nil && !CGPreflightPostEventAccess()
+            insertionNeedsTypingAccess = pastePermissionNeeded || (bundleID.map { !Self.typingAccess(for: $0) } ?? false)
             message = insertionNeedsTypingAccess
                 ? "Allow typing access to insert into the selected app."
-                : "Dictate couldn’t insert here. Keep the same editable field focused until dictation finishes."
+                : "Dictate couldn’t confirm a paste. Focus an editable field when dictation finishes."
         }
         dismiss(after: Self.resultDisplaySeconds)
     }
@@ -347,9 +344,6 @@ final class Studio {
         watchdog?.cancel()
         recording?.cancel()
         recording = nil
-        insertionTarget = nil
-        insertionBundleID = nil
-        startingClipboardCount = nil
         meter = Array(repeating: 0, count: Self.meterSampleCount)
         Shortcuts.shared.allowCancel(false)
     }
@@ -393,7 +387,8 @@ final class Studio {
     }
 
     func refreshTypingAccess() {
-        hasTypingAccess = Self.typingAccess()
+        if pastePermissionNeeded && CGPreflightPostEventAccess() { pastePermissionNeeded = false }
+        hasTypingAccess = Self.typingAccess() && !pastePermissionNeeded
         if hasTypingAccess && insertionNeedsTypingAccess {
             insertionNeedsTypingAccess = false
             message = ""
@@ -403,7 +398,11 @@ final class Studio {
     func requestTypingAccess() {
         askedForTypingAccess = true
         // The macOS request is asynchronous. Let the system own the consent UI.
-        _ = Self.typingAccess(prompt: true)
+        if pastePermissionNeeded && Self.typingAccess() {
+            _ = CGRequestPostEventAccess()
+        } else {
+            _ = Self.typingAccess(prompt: true)
+        }
         refreshTypingAccess()
         typingAccessTask?.cancel()
         guard !hasTypingAccess else { return }

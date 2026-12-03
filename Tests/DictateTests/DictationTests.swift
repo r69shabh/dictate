@@ -97,7 +97,7 @@ private func grammarAndLanguage() {
     }
 }
 
-@MainActor private func tryPasteInEditor() {
+@MainActor private func tryPasteInEditor() async {
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }
     let studio = Studio()
@@ -112,9 +112,9 @@ private func grammarAndLanguage() {
     let firstCopy = board.changeCount
     precondition(TranscriptPaste.write("A newer copy", to: board))
     precondition(!TranscriptPaste.write("Another result", to: board, ifUnchangedSince: firstCopy))
-    studio.deliver("Another result", destination: .external, to: board, startingCount: firstCopy)
+    await studio.deliver("Another result", destination: .external, to: board, startingCount: firstCopy)
     precondition(studio.phase == .recover && board.string(forType: .string) == "A newer copy")
-    studio.deliver("Practice", destination: .practice, to: board, startingCount: nil)
+    await studio.deliver("Practice", destination: .practice, to: board, startingCount: nil)
     precondition(board.string(forType: .string) == "A newer copy")
 
     studio.close()
@@ -126,7 +126,7 @@ private func grammarAndLanguage() {
         defer { board.releaseGlobally() }
         let studio = Studio()
         studio.last = "An editable result."
-        studio.deliver(studio.last, destination: .external, to: board, startingCount: nil)
+        await studio.deliver(studio.last, destination: .external, to: board, startingCount: nil)
         precondition(studio.phase == .recover && studio.resultSession == studio.session)
         let link = RecordingLink.copy(studio.session)
         studio.handleRecordingLink(RecordingLink.copy(UUID()), pasteboard: board)
@@ -150,14 +150,14 @@ private func grammarAndLanguage() {
         partial.close()
     }
 
-    @MainActor private static func copyWhenStopping() {
+    @MainActor private static func copyWhenStopping() async {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         let studio = Studio()
         let final = "नमस्ते from Dictate."
         studio.last = final
         let stopCount = board.changeCount
-        studio.deliver(final, destination: .external, to: board, startingCount: nil, copySince: stopCount)
+        await studio.deliver(final, destination: .external, to: board, startingCount: nil, copySince: stopCount)
         precondition(studio.phase == .recover && studio.status == "Copied")
         precondition(board.string(forType: .string) == final)
         studio.close()
@@ -166,7 +166,7 @@ private func grammarAndLanguage() {
         practice.last = final
         let practiceStopCount = board.changeCount
         precondition(TranscriptPaste.write("Copied after Stop", to: board))
-        practice.deliver(final, destination: .practice, to: board, startingCount: nil, copySince: practiceStopCount)
+        await practice.deliver(final, destination: .practice, to: board, startingCount: nil, copySince: practiceStopCount)
         precondition(practice.phase == .done && !practice.copied)
         precondition(board.string(forType: .string) == "Copied after Stop")
         practice.close()
@@ -180,11 +180,11 @@ private func grammarAndLanguage() {
         benchmarkCountsWordErrors()
         grammarAndLanguage()
         let english = Locale(identifier: "en-US")
-        tryPasteInEditor()
+        await tryPasteInEditor()
         precondition(InsertionTarget.isPasteMenuItem(key: "v", modifiers: nil, title: "Coller"))
         precondition(InsertionTarget.isPasteMenuItem(key: nil, modifiers: nil, title: "Paste"))
         precondition(!InsertionTarget.isPasteMenuItem(key: "v", modifiers: 1, title: "Paste and Match Style"))
-        copyWhenStopping()
+        await copyWhenStopping()
         await completedRecordingActions()
         precondition(InsertionTarget.spaced("Next.", before: ".", after: nil, locale: english) == " Next.")
         precondition(InsertionTarget.spaced("word", before: " ", after: ",", locale: english) == "word")

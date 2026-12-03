@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 
 private func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
     var result: CFTypeRef?
@@ -62,7 +63,10 @@ struct InsertionTarget {
               ["AXGroup", "AXGenericElement"].contains(role),
               (attribute(element, kAXSubroleAttribute) as? String) != "AXSecureTextField",
               (attribute(element, kAXEnabledAttribute) as? Bool) != false else { return false }
-        return (attribute(element, "AXEditable") as? Bool) == true
+        if (attribute(element, "AXEditable") as? Bool) == true { return true }
+        var writable = DarwinBoolean(false)
+        return AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &writable) == .success
+            && writable.boolValue
     }
 
     private static func isInWebArea(_ element: AXUIElement) -> Bool {
@@ -126,16 +130,16 @@ struct InsertionTarget {
         return text
     }
 
-    func insert(_ raw: String, locale: Locale, board: NSPasteboard, startingCount: Int?)
+    func insert(_ raw: String, locale: Locale, board: NSPasteboard, startingCount: Int?) async
         -> (inserted: Bool, pasteboardChangeCount: Int?) {
         guard !raw.isEmpty, matches(Self.capture()) else { return (false, nil) }
         let text = range.map {
             Self.spaced(raw, before: neighbor(at: $0.location - 1),
                         after: neighbor(at: NSMaxRange($0)), locale: locale)
         } ?? raw
-        // Use the editor's normal paste and input events for web composers.
-        if prefersNativePaste, let result = paste(text, to: board, startingCount: startingCount) {
-            return result
+        if prefersNativePaste {
+            if let result = await keyboardPaste(text, to: board, startingCount: startingCount) { return result }
+            if let result = await paste(text, to: board, startingCount: startingCount) { return result }
         }
         var writable = DarwinBoolean(false)
         if AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &writable) == .success,
@@ -146,18 +150,55 @@ struct InsertionTarget {
             if result == .cannotComplete { return (false, nil) }
         }
 
-        return prefersNativePaste ? (false, nil) : (paste(text, to: board, startingCount: startingCount) ?? (false, nil))
+        if prefersNativePaste { return (false, nil) }
+        if let result = await paste(text, to: board, startingCount: startingCount) { return result }
+        return await keyboardPaste(text, to: board, startingCount: startingCount) ?? (false, nil)
     }
 
-    private func paste(_ text: String, to board: NSPasteboard, startingCount: Int?)
+    private func keyboardPaste(_ text: String, to board: NSPasteboard, startingCount: Int?) async
+        -> (inserted: Bool, pasteboardChangeCount: Int?)? {
+        guard board.name == NSPasteboard.Name.general, CGPreflightPostEventAccess(),
+              let keys = Self.pasteKeys() else { return nil }
+        let valueBefore = attribute(element, kAXValueAttribute) as? String
+        guard matches(Self.capture()), TranscriptPaste.write(text, to: board, ifUnchangedSince: startingCount) else { return nil }
+        let stagedCount = board.changeCount
+        guard matches(Self.capture()), board.changeCount == stagedCount else { return (false, stagedCount) }
+        // Deliver a normal paste only to the process and editable field we just checked.
+        keys.down.postToPid(pid)
+        keys.up.postToPid(pid)
+        return (await observeEdit(from: valueBefore), stagedCount)
+    }
+
+    static func pasteKeys() -> (down: CGEvent, up: CGEvent)? {
+        guard let down = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false) else { return nil }
+        down.flags = .maskCommand
+        up.flags = .maskCommand
+        return (down, up)
+    }
+
+    private func paste(_ text: String, to board: NSPasteboard, startingCount: Int?) async
         -> (inserted: Bool, pasteboardChangeCount: Int?)? {
         guard let paste = pasteMenuItem(), matches(Self.capture()),
               TranscriptPaste.write(text, to: board, ifUnchangedSince: startingCount) else { return nil }
         let stagedCount = board.changeCount
         guard (attribute(paste, kAXEnabledAttribute) as? Bool) != false,
               matches(Self.capture()), board.changeCount == stagedCount else { return (false, stagedCount) }
-        let inserted = AXUIElementPerformAction(paste, kAXPressAction as CFString) == .success
-        return (inserted, stagedCount)
+        let valueBefore = attribute(element, kAXValueAttribute) as? String
+        guard AXUIElementPerformAction(paste, kAXPressAction as CFString) == .success else { return (false, stagedCount) }
+        return (await observeEdit(from: valueBefore), stagedCount)
+    }
+
+    private func observeEdit(from valueBefore: String?) async -> Bool {
+        // Quartz and remote Edit menus can accept a request before the editor handles it.
+        let limit = ContinuousClock.now.advanced(by: .milliseconds(350))
+        repeat {
+            guard !Task.isCancelled, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
+            if let valueBefore, let current = attribute(element, kAXValueAttribute) as? String, current != valueBefore { return true }
+            if let range, let current = Self.selection(in: element), current != range { return true }
+            do { try await Task.sleep(for: .milliseconds(25)) } catch { return false }
+        } while ContinuousClock.now < limit
+        return false
     }
 
     private func pasteMenuItem() -> AXUIElement? {
