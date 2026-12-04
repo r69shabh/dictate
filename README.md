@@ -4,7 +4,7 @@
 
 Press **Control–Option–Space**, speak, then press it again. Dictate proofreads your words on your Mac and inserts them at the cursor in your editor, browser, or chat app.
 
-**[Download the Mac preview](https://github.com/r69shabh/dictate/releases/tag/v0.1.0-beta.2)** · [All releases](https://github.com/r69shabh/dictate/releases) · [Buy me a coffee](https://buymeacoffee.com/r69shabh)
+**[Download the Mac preview](https://github.com/r69shabh/dictate/releases/tag/v0.1.0-beta.3)** · [All releases](https://github.com/r69shabh/dictate/releases) · [Buy me a coffee](https://buymeacoffee.com/r69shabh)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/recording-dark.png">
@@ -14,7 +14,7 @@ Press **Control–Option–Space**, speak, then press it again. Dictate proofrea
 ## Install
 
 1. Download the Apple silicon DMG from Releases. Open it and drag **Dictate** into **Applications**.
-2. Open Dictate. In **Speech & Language**, choose your language and download the speech model if prompted. Allow microphone access when macOS asks.
+2. Open Dictate. In **Speech & Language**, open **Spoken language**, search by language or region, and download the speech model if prompted. Dictate selects a compatible on-device recognizer. Allow microphone access when macOS asks.
 3. Open **Dictation → Insert at cursor → Set Up Typing** and approve Dictate in System Settings. On macOS 27.3 this opens **System & App Protection Override**. Earlier releases use **Accessibility**. Return to Dictate to see the current permission status.
 
 This preview is locally signed and unnotarized. Gatekeeper may block the downloaded app. You can also [build from source](CONTRIBUTING.md#build-and-test).
@@ -26,7 +26,7 @@ This preview is locally signed and unnotarized. Gatekeeper may block the downloa
 | Type into another app | Focus its text field. Press **⌃⌥Space** to record and again to finish, or click **Stop**. |
 | Cancel a recording | Press **Escape**. |
 | Choose how recording appears | Select **Floating Bar** or **Live Activity** under **Dictation → Recording indicator**. The indicator closes after insertion or copying. |
-| Correct grammar and punctuation | Choose **Proofread**. Use **As Dictated** for the recognizer’s own wording and punctuation. |
+| Correct grammar and punctuation | Turn **Dictation → Automatically correct grammar** on or off. With it off, Dictate keeps the recognizer’s wording and punctuation and applies your dictionary spellings. |
 | Keep a name or technical term spelled correctly | Add its spelling and optional spoken form in **Dictionary**. |
 | Recover a result | Open **Transcript** from Settings to compare the original and final text or copy it again. Right-click the menu-bar waveform to open Settings. |
 

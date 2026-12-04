@@ -253,7 +253,39 @@ private func metersQuietSpeechOnEitherChannel() {
         practice.close()
     }
 
+    @MainActor private static func languageAndWritingPreferences() async {
+        let shared = Locale(identifier: "en_US")
+        let catalog = SpokenLanguage.catalog(dictation: [shared, Locale(identifier: "ar-SA")],
+                                            speech: [shared, Locale(identifier: "ta-IN")])
+        precondition(catalog.count == 3)
+        let english = catalog.first { $0.id == "en-US" }!
+        precondition(english.recognizer(preferring: .speech) == .speech)
+        precondition(english.recognizer(preferring: .dictation) == .dictation)
+        let tamil = catalog.first { $0.id == "ta-IN" }!
+        precondition(tamil.matches("தமிழ்") && tamil.matches("ta-IN"))
+        precondition(tamil.recognizer(preferring: .dictation) == .speech)
+        precondition(catalog.first { $0.id == "ar-SA" }?.recognizer(preferring: .speech) == .dictation)
+
+        let suite = "DictateTests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("en-IN", forKey: "locale")
+        defaults.set(false, forKey: "clean")
+        let studio = Studio(defaults: defaults)
+        precondition(!studio.clean && studio.localeID == "en-IN")
+        let raw = "they is ready can you call"
+        let asDictated = await studio.formatTranscript(raw)
+        precondition(asDictated.text == raw && asDictated.source == "As dictated")
+        studio.clean = true
+        precondition(Studio(defaults: defaults).clean)
+        let corrected = await studio.formatTranscript("they is ready")
+        precondition(corrected.text.lowercased().contains("they are ready"))
+        studio.clean = false
+        precondition(!Studio(defaults: defaults).clean)
+    }
+
     @MainActor static func main() async {
+        await languageAndWritingPreferences()
         replacementOfProvisionalSpeech()
         replacesOnlyCompleteDictionaryTerms()
         protectsAmountsAndMeaning()

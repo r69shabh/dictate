@@ -32,16 +32,14 @@ struct GeneralSettings: View {
                 }
             }.disabled(studio.busy)
             Section("Writing") {
-                Picker("Writing style", selection: $studio.clean) {
-                    Text("As Dictated").tag(false)
-                    Text("Proofread").tag(true)
-                }.pickerStyle(.menu)
-                if studio.clean {
-                    Text(studio.cleanupAvailable
-                         ? "Correct grammar and punctuation in the spoken language using Apple Intelligence."
-                         : "Basic formatting is available. Apple Intelligence proofreading is unavailable for this Mac or language.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
+                Toggle("Automatically correct grammar", isOn: $studio.clean)
+                    .toggleStyle(.switch)
+                Text(studio.clean
+                     ? (studio.cleanupAvailable
+                        ? "Apple Intelligence proofreads the transcript before insertion."
+                        : "Apple Intelligence proofreading is unavailable for this language or Mac. Dictate applies basic formatting where supported.")
+                     : "Use the recognizer’s wording and punctuation. Your dictionary spellings still apply.")
+                    .font(.callout).foregroundStyle(.secondary)
             }.disabled(studio.busy)
             Section {
                 LabeledContent("Typing access") {
@@ -91,20 +89,72 @@ struct GeneralSettings: View {
     }
 }
 
+@MainActor @Observable
+final class LanguageSelection: Identifiable {
+    var query = ""
+    var languageID: String?
+
+    init(current: String?) { languageID = current }
+}
+
+private struct SpokenLanguagePicker: View {
+    let studio: Studio
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var selection: LanguageSelection
+
+    var body: some View {
+        let matches = studio.languages.filter { $0.matches(selection.query) }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Spoken language").font(.headline)
+            TextField("Search languages or regions", text: $selection.query)
+                .textFieldStyle(.roundedBorder)
+            List(matches, selection: $selection.languageID) { language in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(language.name)
+                    if language.name != language.nativeName {
+                        Text(language.nativeName).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .tag(language.id)
+            }
+            .overlay { if matches.isEmpty { ContentUnavailableView.search(text: selection.query) } }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Select") {
+                    guard let id = selection.languageID, matches.contains(where: { $0.id == id }) else { return }
+                    studio.localeID = id
+                    dismiss()
+                }
+                .disabled(studio.busy || !matches.contains { $0.id == selection.languageID })
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20).frame(width: 390, height: 440)
+    }
+}
+
 struct LanguageSettings: View {
     @Bindable var studio: Studio
+    @Bindable var navigation: SettingsNavigation
     var body: some View {
         Form {
             Section("Recognition") {
-                Picker("Recognizer", selection: $studio.choice) {
-                    ForEach(EngineChoice.allCases) { Text($0.rawValue).tag($0) }
-                }
-                Picker("Spoken language", selection: $studio.localeID) {
-                    if !studio.languages.contains(where: { $0.identifier(.bcp47) == studio.localeID }) {
-                        Text(studio.languageName(Locale(identifier: studio.localeID))).tag(studio.localeID)
+                LabeledContent("Spoken language") {
+                    Button {
+                        navigation.languagePicker = LanguageSelection(current: studio.selectedLanguage?.id)
+                    } label: {
+                        Text(studio.languageName(Locale(identifier: studio.localeID)) + "…")
                     }
-                    ForEach(studio.languages, id: \.identifier) { locale in
-                        Text(studio.languageName(locale)).tag(locale.identifier(.bcp47))
+                    .disabled(studio.languages.isEmpty)
+                    .accessibilityHint("Choose a language or region for dictation")
+                }
+                if let language = studio.selectedLanguage, language.engines.count == 1 {
+                    LabeledContent("Recognizer", value: language.recognizer(preferring: studio.choice).rawValue)
+                } else {
+                    Picker("Recognizer", selection: $studio.choice) {
+                        ForEach(EngineChoice.allCases) { Text($0.rawValue).tag($0) }
                     }
                 }
             }
@@ -124,6 +174,9 @@ struct LanguageSettings: View {
                 if case .problem(let reason) = studio.modelState { Text(reason).font(.callout).foregroundStyle(.secondary) }
             }
         }.formStyle(.grouped).disabled(studio.busy || studio.modelState == .installing)
+        .sheet(item: $navigation.languagePicker) { selection in
+            SpokenLanguagePicker(studio: studio, selection: selection)
+        }
     }
 }
 

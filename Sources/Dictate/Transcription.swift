@@ -16,6 +16,44 @@ enum EngineChoice: String, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
+struct SpokenLanguage: Identifiable {
+    let locale: Locale
+    let engines: [EngineChoice]
+    var id: String { locale.identifier(.bcp47) }
+    var name: String { Locale.current.localizedString(forIdentifier: id) ?? id }
+    var nativeName: String { locale.localizedString(forIdentifier: id) ?? name }
+
+    func matches(_ query: String) -> Bool {
+        let aliases = ["bn": "Bengali Bangla", "or": "Odia Oriya", "pa": "Punjabi Panjabi"]
+        let alias = aliases[locale.language.languageCode?.identifier ?? ""] ?? ""
+        let names = [name, nativeName, id, alias].joined(separator: " ")
+        return query.split(whereSeparator: \.isWhitespace).allSatisfy {
+            names.localizedStandardContains(String($0))
+        }
+    }
+
+    static func catalog(dictation: [Locale], speech: [Locale]) -> [Self] {
+        let dictationIDs = Set(dictation.map { $0.identifier(.bcp47) })
+        let speechIDs = Set(speech.map { $0.identifier(.bcp47) })
+        return dictationIDs.union(speechIDs).map { id in
+            var engines: [EngineChoice] = []
+            if dictationIDs.contains(id) { engines.append(.dictation) }
+            if speechIDs.contains(id) { engines.append(.speech) }
+            return Self(locale: Locale(identifier: id), engines: engines)
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    static func available() async -> [Self] {
+        async let dictation = DictationTranscriber.supportedLocales
+        async let speech = SpeechTranscriber.supportedLocales
+        return await catalog(dictation: dictation, speech: speech)
+    }
+
+    func recognizer(preferring choice: EngineChoice) -> EngineChoice {
+        engines.contains(choice) ? choice : engines[0]
+    }
+}
+
 struct AudioDevice: Identifiable {
     let id: AudioDeviceID
     let uid: String

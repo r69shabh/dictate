@@ -17,7 +17,7 @@ enum Page: String, CaseIterable, Identifiable {
 
     var searchTerms: String {
         switch self {
-        case .settings: "microphone input audio keyboard shortcuts hands-free paste clipboard writing style grammar proofread insertion permissions access live activities notifications dynamic island menu bar recording indicator floating bar"
+        case .settings: "microphone input audio keyboard shortcuts hands-free paste clipboard writing style automatic grammar correction punctuation proofread insertion permissions access live activities notifications dynamic island menu bar recording indicator floating bar"
         case .language: "recognizer offline model download spoken language locale"
         case .dictionary: "vocabulary preferred spelling spoken forms names words"
         case .transcript: "last result copy clear practice original transcription"
@@ -29,7 +29,10 @@ enum ModelState: Equatable { case checking, ready, missing, installing, problem(
 
 @MainActor @Observable
 final class Studio {
-    var languages: [Locale] = []
+    private(set) var languages: [SpokenLanguage] = []
+    var selectedLanguage: SpokenLanguage? {
+        languages.first { $0.id == Locale(identifier: localeID).identifier(.bcp47) }
+    }
     var original = ""
     var outputNote = ""
     var phase: Phase = .idle
@@ -64,7 +67,7 @@ final class Studio {
     @ObservationIgnored private var modelTask: Task<Void, Never>?
     @ObservationIgnored private var dismissTask: Task<Void, Never>?
     @ObservationIgnored private var typingAccessTask: Task<Void, Never>?
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private(set) var session = UUID()
     private var lastEditorPID: pid_t?
     private(set) var openedTypingSettings = false
@@ -81,8 +84,8 @@ final class Studio {
     private var destination: Destination = .external
     private var shortcutLatch = ShortcutLatch()
 
-    init() {
-        let d = UserDefaults.standard
+    init(defaults d: UserDefaults = .standard) {
+        defaults = d
         usesLiveActivity = MenuActivity.supported && d.bool(forKey: "menuActivity")
         localeID = d.string(forKey: "locale") ?? Locale.current.identifier(.bcp47)
         choice = EngineChoice(rawValue: d.string(forKey: "recognizer") ?? "") ?? .dictation
@@ -134,17 +137,23 @@ final class Studio {
         Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
     }
 
+    private func selectedRecognizer() async throws -> Recognizer {
+        if languages.isEmpty {
+            let available = await SpokenLanguage.available()
+            try Task.checkCancellation()
+            languages = available
+        }
+        let engine = selectedLanguage?.recognizer(preferring: choice) ?? choice
+        return try await Recognizer.make(engine, locale: Locale(identifier: localeID))
+    }
+
     func checkModel(install: Bool = false) {
         modelTask?.cancel()
         modelState = install ? .installing : .checking
         modelLocale = nil
-        let locale = Locale(identifier: localeID), selected = choice
         modelTask = Task {
             do {
-                let supported = selected == .dictation ? await DictationTranscriber.supportedLocales : await SpeechTranscriber.supportedLocales
-                try Task.checkCancellation()
-                languages = supported.sorted { languageName($0).localizedStandardCompare(languageName($1)) == .orderedAscending }
-                let recognizer = try await Recognizer.make(selected, locale: locale)
+                let recognizer = try await selectedRecognizer()
                 try Task.checkCancellation()
                 modelLocale = recognizer.moduleLocale
                 if install, let request = try await AssetInventory.assetInstallationRequest(supporting: [recognizer.module]) {
@@ -191,7 +200,7 @@ final class Studio {
         self.recording = recording
         task = Task { [self] in
             do {
-                let recognizer = try await Recognizer.make(choice, locale: Locale(identifier: localeID))
+                let recognizer = try await selectedRecognizer()
                 guard await AssetInventory.status(forModules: [recognizer.module]) == .installed else {
                     throw FlowError("Open Settings and download the speech model first.")
                 }
@@ -244,6 +253,20 @@ final class Studio {
         stop(fromActivity: true)
     }
 
+    func formatTranscript(_ raw: String) async -> Cleanup.Result {
+        let text = VocabularyWord.apply(vocabulary, to: raw)
+        guard clean else { return .init(text: text, source: "As dictated") }
+        let locale = Locale(identifier: localeID)
+        if let proofreader, proofreader.locale == locale, proofreader.vocabulary == vocabulary {
+            return await proofreader.finish(text)
+        }
+        guard cleanupAvailable else { return await Cleanup.run(text, locale: locale, words: vocabulary) }
+        proofreader?.cancel()
+        let fresh = DraftProofreader(locale: locale, vocabulary: vocabulary)
+        proofreader = fresh
+        return await fresh.finish(text)
+    }
+
     func stop(fromActivity: Bool = false) {
         if phase == .preparing { cancel(); return }
         guard phase == .listening, let recording else { return }
@@ -267,21 +290,7 @@ final class Studio {
                 guard session == token else { return }
                 guard !raw.isEmpty else { throw FlowError("No speech detected. Check your microphone and try again.") }
                 watchdog?.cancel()
-                let text = VocabularyWord.apply(vocabulary, to: raw)
-                let locale = Locale(identifier: localeID)
-                let result: Cleanup.Result
-                if !clean {
-                    result = .init(text: text, source: "As dictated")
-                } else if let proofreader, proofreader.locale == locale, proofreader.vocabulary == vocabulary {
-                    result = await proofreader.finish(text)
-                } else if cleanupAvailable {
-                    proofreader?.cancel()
-                    let fresh = DraftProofreader(locale: locale, vocabulary: vocabulary)
-                    proofreader = fresh
-                    result = await fresh.finish(text)
-                } else {
-                    result = await Cleanup.run(text, locale: locale, words: vocabulary)
-                }
+                let result = await formatTranscript(raw)
                 let final = result.text
                 guard session == token else { return }
                 if fromActivity { await restoreEditorAfterActivity() }

@@ -6,6 +6,7 @@ final class SettingsNavigation {
     private var history: [Page] = [.settings]
     private var position = 0
     var search = ""
+    var languagePicker: LanguageSelection?
     var page: Page { history[position] }
     var canGoBack: Bool { position > 0 }
     var canGoForward: Bool { position + 1 < history.count }
@@ -126,7 +127,7 @@ private struct SettingsDetail: View {
     var body: some View {
         switch navigation.page {
         case .settings: GeneralSettings(studio: studio)
-        case .language: LanguageSettings(studio: studio)
+        case .language: LanguageSettings(studio: studio, navigation: navigation)
         case .dictionary: DictionarySettings(studio: studio)
         case .transcript: TranscriptView(studio: studio)
         }
