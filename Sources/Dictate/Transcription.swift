@@ -127,6 +127,13 @@ func microphoneLevel(_ buffer: AVAudioPCMBuffer) -> Double {
     return min(1, max(0, (20 * log10(Double(rms)) + 60) / 50))
 }
 
+/// Core Audio otherwise maps just the first input channel into a mono recognizer.
+func microphoneConverter(from input: AVAudioFormat, to output: AVAudioFormat) -> AVAudioConverter? {
+    guard let converter = AVAudioConverter(from: input, to: output) else { return nil }
+    if input.channelCount > 1 && output.channelCount == 1 { converter.downmix = true }
+    return converter
+}
+
 // AVAudioEngine invokes this object only on the serial input-tap callback.
 // The output buffer is newly allocated and belongs to the analyzer after yield.
 private final class AudioTap: @unchecked Sendable {
@@ -185,31 +192,32 @@ final class Recording {
         let native = node.outputFormat(forBus: 0)
         guard native.sampleRate > 0, native.channelCount > 0,
               let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [recognizer.module], considering: native),
-              let converter = AVAudioConverter(from: native, to: format) else {
+              let converter = microphoneConverter(from: native, to: format) else {
             throw FlowError("No compatible microphone input is available.")
         }
         try Task.checkCancellation()
         let analyzer = SpeechAnalyzer(modules: [recognizer.module])
         self.analyzer = analyzer
-        let context = AnalysisContext()
-        context.contextualStrings[.general] = vocabulary
-        try await analyzer.setContext(context)
-        try await analyzer.prepareToAnalyze(in: format)
-        try Task.checkCancellation()
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingOldest(128))
         continuation = input
-        reader = Task {
-            do { return try await recognizer.read(preview) }
-            catch { if !Task.isCancelled { failed(error.localizedDescription) }; throw error }
-        }
-        try await analyzer.start(inputSequence: stream)
-        try Task.checkCancellation()
+        // Queue the opening words while the on-device analyzer warms up.
         let tap = AudioTap(converter, input: input, onLevel: { value in Task { @MainActor in level(value) } },
                            onError: { Task { @MainActor in failed("Audio capture was interrupted.") } })
         node.installTap(onBus: 0, bufferSize: 2048, format: native) { @Sendable buffer, _ in tap.receive(buffer) }
         hasTap = true
         engine.prepare()
         try engine.start()
+        let context = AnalysisContext()
+        context.contextualStrings[.general] = vocabulary
+        try await analyzer.setContext(context)
+        try await analyzer.prepareToAnalyze(in: format)
+        try Task.checkCancellation()
+        reader = Task {
+            do { return try await recognizer.read(preview) }
+            catch { if !Task.isCancelled { failed(error.localizedDescription) }; throw error }
+        }
+        try await analyzer.start(inputSequence: stream)
+        try Task.checkCancellation()
     }
 
     func stopCapture() {

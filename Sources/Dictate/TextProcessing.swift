@@ -40,6 +40,20 @@ struct VocabularyWord: Codable, Identifiable, Equatable {
     var spelling: String
     var spoken: String
 
+    static func recognitionHints(_ words: [Self]) -> [String] {
+        var seen = Set<String>()
+        var hints: [String] = []
+        // Give each entry a preferred spelling before filling spare slots with aliases.
+        for form in words.map(\.spelling) + words.map(\.spoken) {
+            let phrase = form.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !phrase.isEmpty, seen.insert(phrase.lowercased()).inserted {
+                hints.append(phrase)
+                if hints.count == 100 { break }
+            }
+        }
+        return hints
+    }
+
     static func apply(_ words: [Self], to source: String) -> String {
         var replacements = [String: String]()
         for word in words {
@@ -126,8 +140,9 @@ enum Cleanup {
         let agreement = [["am", "is", "are"], ["was", "were"], ["do", "does"], ["have", "has"]]
         let modals = ["may", "might", "can", "could", "will", "would", "shall", "should", "must"]
         let articles = ["a", "an", "the"]
+        let source = words(english ? removeSubjectRestart(original) : original, locale: locale)
         var remaining = words(english ? removeSubjectRestart(candidate) : candidate, locale: locale)[...]
-        for token in words(english ? removeSubjectRestart(original) : original, locale: locale) {
+        for (index, token) in source.enumerated() {
             if english, ["um", "uh", "umm", "uhh"].contains(token.value), remaining.first?.value != token.value { continue }
             guard let first = remaining.first else { return false }
             if english {
@@ -150,7 +165,15 @@ enum Cleanup {
                 && (token.kind == next.kind || (english && token.kind == .noun && next.kind == .verb))
                 && !modals.contains(token.value) && !modals.contains(next.value)
             let agrees = english && agreement.contains { $0.contains(token.value) && $0.contains(next.value) }
-            guard next.value == token.value || agrees || inflects else { return false }
+            // An explicit plural determiner licenses noun agreement. Elsewhere a
+            // number change (e.g. “the files” → “the file”) can change the facts.
+            let pluralContext = english && index > 0 && (
+                ["these", "those", "both"].contains(source[index - 1].value)
+                || (index >= 3 && source[(index - 3)..<index].map(\.value) == ["one", "of", "the"])
+            )
+            let pluralAgreement = pluralContext && next.kind == .noun
+                && token.lemma != nil && token.lemma == next.lemma && next.value != next.lemma
+            guard next.value == token.value || agrees || inflects || pluralAgreement else { return false }
             remaining.removeFirst()
         }
         return remaining.isEmpty
@@ -164,11 +187,21 @@ enum Cleanup {
         let fixes = [
             (#"(I) (?:is|are)\b"#, "$1I am"), (#"(I) has\b"#, "$1I have"),
             (#"(we|they|you) is\b"#, "$1$2 are"), (#"(we|they|you) has\b"#, "$1$2 have"),
-            (#"(he|she|it) have\b"#, "$1$2 has"), (#"(he|she|it) are\b"#, "$1$2 is")
+            (#"(he|she|it) have\b"#, "$1$2 has"), (#"(he|she|it) are\b"#, "$1$2 is"),
+            (#"(we|they|you) was\b"#, "$1$2 were"),
+            (#"(he|she|it) don(['’])t\b"#, "$1$2 doesn$3t"),
+            (#"(I|we|they|you) doesn(['’])t\b"#, "$1$2 don$3t"),
+            (#"(there) is (two|three|four|five|six|seven|eight|nine|ten|many|several)\b(?= (?:things|files|items|issues|changes|requests|people|errors|questions|reasons|options|problems)\b)"#, "$1$2 are $3")
         ]
         var result = removeSubjectRestart(text)
         for (pattern, replacement) in fixes {
             result = result.replacingOccurrences(of: clause + pattern, with: replacement, options: .regularExpression)
+        }
+        // A finite “did” already carries the tense; keep its negative if present.
+        for (past, base) in [("went", "go"), ("sent", "send"), ("took", "take"),
+                             ("made", "make"), ("came", "come")] {
+            result = result.replacingOccurrences(of: #"(?i)\b(did(?:n['’]t| not)?) "# + past + #"\b"#,
+                                                 with: "$1 " + base, options: .regularExpression)
         }
         result = result.replacingOccurrences(of: #"(?<![\w./@#-])i(?![\w./@#-])"#, with: "I", options: .regularExpression)
         // Recase plain opening words only. Preserve mixed-case names and identifiers.
@@ -208,6 +241,42 @@ enum Cleanup {
         return Result(text: safe ? formatted : original, source: "Basic formatting · " + reason)
     }
 
+    static func validatedEdit(_ candidate: String, original: String, locale: Locale,
+                              vocabulary: [VocabularyWord]) -> Result? {
+        if accepts(candidate, original: original, words: vocabulary, locale: locale) {
+            return Result(text: candidate, source: "Apple Intelligence")
+        }
+
+        // Keep independent corrections when just one sentence changes a fact.
+        // If the model also moved sentence boundaries, we can't align them safely.
+        func sentences(in text: String) -> [Range<String.Index>] {
+            let tokenizer = NLTokenizer(unit: .sentence)
+            tokenizer.string = text
+            if let language = locale.language.languageCode?.identifier {
+                tokenizer.setLanguage(NLLanguage(rawValue: language))
+            }
+            return tokenizer.tokens(for: text.startIndex..<text.endIndex).compactMap { range in
+                let slice = text[range]
+                guard let first = slice.firstIndex(where: { !$0.isWhitespace }),
+                      let last = slice.lastIndex(where: { !$0.isWhitespace }) else { return nil }
+                return first..<text.index(after: last)
+            }
+        }
+        let input = sentences(in: original), output = sentences(in: candidate)
+        guard input.count > 1, input.count == output.count else { return nil }
+        var result = ""
+        var end = original.startIndex
+        for (before, after) in zip(input, output) {
+            let spoken = String(original[before]), edited = String(candidate[after])
+            result += original[end..<before.lowerBound]
+            result += accepts(edited, original: spoken, words: vocabulary, locale: locale) ? edited : spoken
+            end = before.upperBound
+        }
+        result += original[end...]
+        guard result != original else { return nil }
+        return Result(text: result, source: "Apple Intelligence · partial correction")
+    }
+
     static func run(_ original: String, locale: Locale, words vocabulary: [VocabularyWord],
                     prepared: LanguageModelSession? = nil) async -> Result {
         func basicResult(_ reason: String) -> Result {
@@ -228,8 +297,8 @@ enum Cleanup {
                     #endif
                     let response = try await session.respond(to: original, options: options)
                     let text = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if accepts(text, original: original, words: vocabulary, locale: locale) {
-                        return Result(text: text, source: "Apple Intelligence")
+                    if let result = validatedEdit(text, original: original, locale: locale, vocabulary: vocabulary) {
+                        return result
                     }
                     return Result(text: "", source: "Model edit rejected")
                 } catch {
@@ -266,8 +335,19 @@ final class DraftProofreader {
         prepared?.prewarm()
     }
 
+    // Recognition commonly finalizes an otherwise identical preview with a period.
+    // Questions, abbreviations, identifiers and revisions to words stay distinct.
+    static func sameDraft(_ lhs: String, _ rhs: String) -> Bool {
+        if lhs == rhs { return true }
+        let (long, short) = lhs.count > rhs.count ? (lhs, rhs) : (rhs, lhs)
+        guard long == short + ".", let end = short.split(whereSeparator: \.isWhitespace).last,
+              end.count > 1, end.allSatisfy(\.isLetter),
+              end == end.lowercased() else { return false }
+        return true
+    }
+
     func preview(_ text: String) {
-        guard text != draft else { return }
+        guard !Self.sameDraft(text, draft) else { return }
         cancel()
         draft = text
         guard !text.isEmpty else { return }
@@ -281,7 +361,7 @@ final class DraftProofreader {
         delay?.cancel()
         delay = nil
         guard !text.isEmpty else { return }
-        if draft == text, work != nil { return }
+        if Self.sameDraft(draft, text), work != nil { return }
         work?.cancel()
         reply?.continuation.finish()
         let channel = AsyncStream<Cleanup.Result>.makeStream(bufferingPolicy: .bufferingNewest(1))
@@ -305,7 +385,14 @@ final class DraftProofreader {
             reply.continuation.finish()
         }
         defer { deadline.cancel() }
-        for await result in reply.stream { return result }
+        for await result in reply.stream {
+            if draft == text { return result }
+            if let verified = Cleanup.validatedEdit(result.text, original: text, locale: locale, vocabulary: vocabulary),
+               !result.text.isEmpty && result.text.last?.isPunctuation == true {
+                return .init(text: verified.text, source: result.source)
+            }
+            return Cleanup.fallback(text, locale: locale, words: vocabulary, reason: "Final punctuation updated")
+        }
         work?.cancel()
         return Cleanup.fallback(text, locale: locale, words: vocabulary, reason: "Proofreading time limit")
     }

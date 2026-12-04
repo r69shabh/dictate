@@ -15,6 +15,7 @@ private func replacementOfProvisionalSpeech() {
 private func replacesOnlyCompleteDictionaryTerms() {
     let words = [VocabularyWord(spelling: "Qubit", spoken: "cue bit"),
                  VocabularyWord(spelling: "Rishabh", spoken: "rishab")]
+    precondition(VocabularyWord.recognitionHints(words) == ["Qubit", "Rishabh", "cue bit", "rishab"])
     precondition(VocabularyWord.apply(words, to: "Cue bit, rishab and rishabhika.") == "Qubit, Rishabh and rishabhika.")
 }
 
@@ -70,6 +71,55 @@ private func grammarAndLanguage() {
     precondition(englishParts.text == "Good morning. How are you?")
     englishParts.set(start: 0, end: 1, text: "Old guess")
     precondition(englishParts.text == "Good morning. How are you?")
+}
+
+@MainActor private func proofreadsFinalSpeech() {
+    let locale = Locale(identifier: "en-IN")
+    for (spoken, expected) in [
+        ("she didn't went home", "She didn't go home."),
+        ("he don't know why", "He doesn't know why."),
+        ("there is three things to fix", "There are three things to fix."),
+        ("we was about to leave", "We were about to leave.")
+    ] {
+        precondition(Cleanup.fallback(spoken, locale: locale, words: [], reason: "Test").text == expected)
+    }
+    precondition(Cleanup.basic("there is two-factor authentication", locale: locale) == "There is two-factor authentication.")
+    precondition(Cleanup.accepts("One of the files is missing.", original: "one of the file is missing", words: []))
+    precondition(Cleanup.accepts("These files are ready.", original: "these file are ready", words: []))
+    precondition(!Cleanup.accepts("The file is missing.", original: "the files are missing", words: []))
+    precondition(!Cleanup.accepts("These notes are ready.", original: "these file are ready", words: []))
+    let partial = Cleanup.validatedEdit("These files are ready. Send $250 to Priya.",
+                                        original: "These file are ready. Send $25 to Priya.",
+                                        locale: locale, vocabulary: [])
+    precondition(partial?.text == "These files are ready. Send $25 to Priya.")
+    precondition(DraftProofreader.sameDraft("send the report", "send the report."))
+    for revised in ["send the report?", "do not send the report.", "send a report."] {
+        precondition(!DraftProofreader.sameDraft("send the report", revised))
+    }
+}
+
+private func preservesBothMicrophoneChannels() {
+    let stereo = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
+    let mono = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
+    for active in 0..<2 {
+        let converter = microphoneConverter(from: stereo, to: mono)!
+        let input = AVAudioPCMBuffer(pcmFormat: stereo, frameCapacity: 4800)!
+        input.frameLength = input.frameCapacity
+        for index in 0..<Int(input.frameLength) {
+            input.floatChannelData![active][index] = sin(Float(index) / 12) * 0.25
+            input.floatChannelData![1 - active][index] = 0
+        }
+        let output = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: 2000)!
+        var supplied = false
+        var error: NSError?
+        let status = converter.convert(to: output, error: &error) { _, flag in
+            if supplied { flag.pointee = .endOfStream; return nil }
+            supplied = true
+            flag.pointee = .haveData
+            return input
+        }
+        precondition(status != .error && microphoneLevel(output) > 0.2)
+    }
 }
 
 private func metersQuietSpeechOnEitherChannel() {
@@ -247,6 +297,8 @@ private func metersQuietSpeechOnEitherChannel() {
         studio.cancel()
         precondition(studio.phase == .idle)
         precondition(Cleanup.basic("why does she have the file", locale: english) == "Why does she have the file?")
+        proofreadsFinalSpeech()
+        preservesBothMicrophoneChannels()
         metersQuietSpeechOnEitherChannel()
         recordingIndicatorSelection()
         stableIndicatorSize()

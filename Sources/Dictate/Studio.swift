@@ -34,6 +34,7 @@ final class Studio {
     var outputNote = ""
     var phase: Phase = .idle
     var modelState: ModelState = .checking
+    private(set) var modelLocale: Locale?
     var preview = ""
     var last = ""
     var dictionarySpelling = ""
@@ -136,6 +137,7 @@ final class Studio {
     func checkModel(install: Bool = false) {
         modelTask?.cancel()
         modelState = install ? .installing : .checking
+        modelLocale = nil
         let locale = Locale(identifier: localeID), selected = choice
         modelTask = Task {
             do {
@@ -143,11 +145,8 @@ final class Studio {
                 try Task.checkCancellation()
                 languages = supported.sorted { languageName($0).localizedStandardCompare(languageName($1)) == .orderedAscending }
                 let recognizer = try await Recognizer.make(selected, locale: locale)
-                let actual = recognizer.moduleLocale.identifier(.bcp47)
-                if actual != localeID {
-                    localeID = actual
-                    return
-                }
+                try Task.checkCancellation()
+                modelLocale = recognizer.moduleLocale
                 if install, let request = try await AssetInventory.assetInstallationRequest(supporting: [recognizer.module]) {
                     try await request.downloadAndInstall()
                 }
@@ -200,7 +199,7 @@ final class Studio {
                 let granted = await AVCaptureDevice.requestAccess(for: .audio)
                 guard granted else { throw FlowError("Allow microphone access in System Settings → Privacy & Security → Microphone.") }
                 try Task.checkCancellation()
-                try await recording.start(recognizer: recognizer, vocabulary: vocabulary.map(\.spelling), deviceUID: microphone,
+                try await recording.start(recognizer: recognizer, vocabulary: VocabularyWord.recognitionHints(vocabulary), deviceUID: microphone,
                     preview: { [weak self] value in
                         guard let self, self.session == token else { return }
                         self.preview = value

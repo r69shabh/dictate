@@ -109,6 +109,9 @@ struct LanguageSettings: View {
                 }
             }
             Section("On-device model") {
+                if let locale = studio.modelLocale, locale.identifier(.bcp47) != studio.localeID {
+                    LabeledContent("Recognition language", value: studio.languageName(locale))
+                }
                 LabeledContent("Model status") {
                     switch studio.modelState {
                     case .ready: Label("Installed", systemImage: "checkmark.circle").foregroundStyle(.secondary)
